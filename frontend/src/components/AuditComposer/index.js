@@ -167,6 +167,8 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const inputRef = useRef(null);
   const isArchived = status?.archivedState === "arquivada";
+  // Sem confirmação de que a conversa está livre, o envio pede confirmação (regra do dono).
+  const needsConfirm = status?.archivedState !== "livre";
 
   useEffect(() => {
     setText("");
@@ -206,7 +208,7 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
 
   const submit = () => {
     if (!text.trim()) return;
-    if (isArchived) {
+    if (needsConfirm) {
       setConfirmOpen(true);
       return;
     }
@@ -226,6 +228,12 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
         <div className={classes.archived}>
           <ArchiveIcon style={{ fontSize: 16 }} />
           Conversa ARQUIVADA no WhatsApp desta conexão. O envio pede confirmação.
+        </div>
+      )}
+      {!isArchived && needsConfirm && (
+        <div className={classes.hint}>
+          <ArchiveIcon style={{ fontSize: 14 }} />
+          Não foi possível confirmar se a conversa está arquivada no celular. O envio pede confirmação.
         </div>
       )}
       <div className={classes.row}>
@@ -265,11 +273,12 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
       </div>
 
       <Dialog open={confirmOpen} onClose={() => !sending && setConfirmOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>Conversa arquivada</DialogTitle>
+        <DialogTitle>{isArchived ? "Conversa arquivada" : "Confirmar envio"}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            Esta conversa está ARQUIVADA no WhatsApp da conexão {status?.whatsappName || ""}. Enviar uma mensagem
-            pode tirá-la do arquivo no celular. Deseja enviar mesmo assim?
+            {isArchived
+              ? `Esta conversa está ARQUIVADA no WhatsApp da conexão ${status?.whatsappName || ""}. Enviar uma mensagem pode tirá-la do arquivo no celular. Deseja enviar mesmo assim?`
+              : `Não foi possível confirmar se esta conversa está arquivada no WhatsApp da conexão ${status?.whatsappName || ""}. Se estiver, enviar pode tirá-la do arquivo no celular. Deseja enviar?`}
           </DialogContentText>
         </DialogContent>
         <DialogActions>
@@ -277,7 +286,7 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
             Cancelar
           </Button>
           <Button color="primary" variant="contained" onClick={() => doSend(true)} disabled={sending}>
-            Enviar mesmo assim
+            {isArchived ? "Enviar mesmo assim" : "Enviar"}
           </Button>
         </DialogActions>
       </Dialog>

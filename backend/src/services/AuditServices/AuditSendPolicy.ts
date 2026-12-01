@@ -76,7 +76,9 @@ export const evaluateAuditSend = (input: EvaluateInput): EvaluateResult => {
   if (!isConnectedStatus(input.whatsappStatus) || !input.sessionActive) {
     return { ok: false, code: "ERR_AUDIT_WHATSAPP_DISCONNECTED", status: 409 };
   }
-  if (input.archivedState === "arquivada" && input.confirmArchived !== true) {
+  // Regra do dono: nunca tocar em arquivada sem querer. Sem confirmação de que a
+  // conversa está livre (arquivada OU desconhecido), o envio exige confirmação explícita.
+  if (input.archivedState !== "livre" && input.confirmArchived !== true) {
     return { ok: false, code: "ERR_AUDIT_ARCHIVED_CONFIRM", status: 409 };
   }
   return { ok: true };
