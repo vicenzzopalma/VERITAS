@@ -43,8 +43,10 @@ export const errorText = (err) => {
 export const useAuditSendStatus = (ticketId, deviceStatus) => {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(false);
+  const seqRef = useRef(0);
 
   const refresh = useCallback(async () => {
+    const seq = ++seqRef.current;
     if (!ticketId) {
       setStatus(null);
       return;
@@ -52,19 +54,27 @@ export const useAuditSendStatus = (ticketId, deviceStatus) => {
     setLoading(true);
     try {
       const { data } = await api.get("/audit/send-status", { params: { ticketId } });
-      setStatus(data);
+      // Descarta respostas atrasadas de outra conversa (troca rápida de conversa/aparelho).
+      if (seq === seqRef.current) setStatus(data);
     } catch (_err) {
-      setStatus(null);
+      if (seq === seqRef.current) setStatus(null);
     } finally {
-      setLoading(false);
+      if (seq === seqRef.current) setLoading(false);
     }
   }, [ticketId]);
 
   useEffect(() => {
+    setStatus(null);
     refresh();
-  }, [refresh, deviceStatus]);
+  }, [ticketId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { status, loading, refresh };
+  useEffect(() => {
+    if (deviceStatus !== undefined) refresh();
+  }, [deviceStatus]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Nunca devolve o status de uma conversa diferente da aberta.
+  const current = status && String(status.ticketId) === String(ticketId) ? status : null;
+  return { status: current, loading, refresh };
 };
 
 const useStyles = makeStyles((theme) => {
