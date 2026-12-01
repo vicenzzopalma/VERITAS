@@ -73,6 +73,8 @@ import { sortSectors } from "../../helpers/sectorOrder";
 import toastError from "../../errors/toastError";
 import ExportAuditModal from "../../components/ExportAuditModal";
 import MediaViewerModal from "../../components/MediaViewerModal";
+import AuditComposer, { useAuditSendStatus, AuditComposerBlocked } from "../../components/AuditComposer";
+import ReplyIcon from "@material-ui/icons/Reply";
 import ContactDrawer from "../../components/ContactDrawer";
 import { getContactDisplayName, formatPhoneNumber, isPendingResolution, PENDING_TOOLTIP } from "../../helpers/contactHelper";
 import { StatCard, StatusPill, EmptyState } from "../../components/ui";
@@ -1327,6 +1329,11 @@ const Audit = () => {
 
   // Drawer Lateral de Perfil do Contato (Estilo Digisac)
   const [contactDrawerOpen, setContactDrawerOpen] = useState(false);
+  // Envio pela Auditoria: barra de digitação da conversa aberta
+  const [composerOpen, setComposerOpen] = useState(false);
+  const auditSocketRef = useRef(null);
+  const [auditSenders, setAuditSenders] = useState({});
+  const selectedChatRef = useRef(null);
 
   // Filtro dinâmico da barra de smartphones por setor e por termo de busca
   const filteredDevices = useMemo(() => {
@@ -1645,14 +1652,41 @@ const Audit = () => {
     socket.on("appMessage", (data) => {
       if (data.action === "create") {
         fetchDevices(false);
+        const current = selectedChatRef.current;
+        const msg = data.message;
+        if (
+          current &&
+          msg &&
+          data.ticket &&
+          String(data.ticket.whatsappId) === String(current.whatsappId) &&
+          String(data.ticket.contactId) === String(current.contact?.id)
+        ) {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === msg.id)) return prev;
+            return [...prev, msg];
+          });
+        }
       }
     });
 
+    auditSocketRef.current = socket;
+
     return () => {
       clearInterval(interval);
+      auditSocketRef.current = null;
       socket.disconnect();
     };
   }, []);
+
+  // Mantém a referência da conversa aberta para o socket e entra na sala do ticket dela.
+  useEffect(() => {
+    selectedChatRef.current = selectedChat;
+    setComposerOpen(false);
+    const socket = auditSocketRef.current;
+    if (socket && selectedChat?.ticketId) {
+      socket.emit("joinChatBox", String(selectedChat.ticketId));
+    }
+  }, [selectedChat?.ticketId]);
 
   // 2. Carregar conversas do aparelho selecionado com paginação
   const fetchChats = async (isInitial = false, page = 1) => {
@@ -1732,6 +1766,8 @@ const Audit = () => {
 
       const { data } = await api.get("/audit/messages", { params });
       const newMsgs = data.messages || [];
+      const senders = data.auditSenders || {};
+      setAuditSenders((prev) => (appendOlder ? { ...prev, ...senders } : senders));
 
       setMessagesTotalCount(data.count || newMsgs.length);
       setHasMoreMessages(Boolean(data.hasMore));
@@ -1761,6 +1797,24 @@ const Audit = () => {
       if (showLoading) setLoadingMessages(false);
       if (appendOlder) setLoadingMoreMessages(false);
     }
+  };
+
+  // Estado de envio da conversa aberta; recarrega quando o status da conexão muda.
+  const openChatDeviceStatus = useMemo(() => {
+    const wid = selectedChat?.whatsappId;
+    if (!wid || !Array.isArray(devices)) return undefined;
+    const d = devices.find((x) => String(x.id) === String(wid));
+    return d ? d.status : undefined;
+  }, [devices, selectedChat?.whatsappId]);
+  const { status: sendStatus, refresh: refreshSendStatus } = useAuditSendStatus(
+    selectedChat?.ticketId,
+    openChatDeviceStatus
+  );
+
+  // Depois do envio: o socket já acrescenta a mensagem; a releitura cobre o caso de o
+  // WhatsApp gravar a mensagem num ticket novo do mesmo contato.
+  const handleAuditSent = () => {
+    setTimeout(() => fetchMessages(false, 1, false, false), 1500);
   };
 
   const handleLoadOlderMessages = (loadAll = false) => {
@@ -2660,6 +2714,43 @@ const Audit = () => {
                     <PersonIcon fontSize="small" />
                   </IconButton>
                 )}
+                {sendStatus?.allowed && (
+                  <Tooltip
+                    title={
+                      sendStatus.canSend
+                        ? composerOpen
+                          ? "Fechar barra de digitação"
+                          : "Enviar mensagem nesta conversa pela conexão dela"
+                        : `Envio indisponível: ${sendStatus.reason || ""}`
+                    }
+                  >
+                    <span>
+                      {!isMobile ? (
+                        <Button
+                          size="small"
+                          variant={composerOpen ? "contained" : "outlined"}
+                          color="primary"
+                          startIcon={<ReplyIcon style={{ fontSize: 16 }} />}
+                          disabled={!sendStatus.canSend}
+                          onClick={() => setComposerOpen((v) => !v)}
+                        >
+                          Responder
+                        </Button>
+                      ) : (
+                        <IconButton
+                          size="small"
+                          className={classes.iconOutlined}
+                          disabled={!sendStatus.canSend}
+                          onClick={() => setComposerOpen((v) => !v)}
+                          aria-label="Responder"
+                          color={composerOpen ? "primary" : "default"}
+                        >
+                          <ReplyIcon fontSize="small" />
+                        </IconButton>
+                      )}
+                    </span>
+                  </Tooltip>
+                )}
                 <StatusPill tone={messagesTotalCount > messages.length ? "warning" : "primary"} dot={false}>
                   {messagesTotalCount > messages.length
                     ? `${messages.length}/${messagesTotalCount} msgs`
@@ -3067,6 +3158,11 @@ const Audit = () => {
                         <span>
                           {message.createdAt ? format(parseISO(message.createdAt), "dd/MM/yyyy HH:mm") : ""}
                         </span>
+                        {isOp && auditSenders[message.id] && (
+                          <span title="Enviada pela tela de Auditoria" style={{ fontWeight: 600 }}>
+                            via Auditoria · {auditSenders[message.id].userName}
+                          </span>
+                        )}
                         {isOp && (
                           <span style={{ display: "inline-flex" }}>
                             {message.ack === 3 ? (
@@ -3087,6 +3183,19 @@ const Audit = () => {
           )}
           <div ref={messagesEndRef} />
           </div>
+
+          {selectedChat && sendStatus?.allowed && !sendStatus.canSend && (
+            <AuditComposerBlocked reason={sendStatus.reason} />
+          )}
+          {selectedChat && sendStatus?.allowed && sendStatus.canSend && composerOpen && (
+            <AuditComposer
+              chat={selectedChat}
+              status={sendStatus}
+              onClose={() => setComposerOpen(false)}
+              onStatusStale={refreshSendStatus}
+              onSent={handleAuditSent}
+            />
+          )}
         </div>
 
         {/* Drawer Lateral de Perfil do Contato (Estilo Digisac no Cofre) */}

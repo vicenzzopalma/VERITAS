@@ -1,4 +1,4 @@
-﻿import { Request, Response } from "express";
+import { Request, Response } from "express";
 import ListAuditDevicesService from "../services/AuditServices/ListAuditDevicesService";
 import ListAuditChatsService from "../services/AuditServices/ListAuditChatsService";
 import ListAuditMessagesService from "../services/AuditServices/ListAuditMessagesService";
@@ -12,6 +12,11 @@ import {
 import Whatsapp from "../models/Whatsapp";
 import Ticket from "../models/Ticket";
 import AppError from "../errors/AppError";
+import {
+  auditSendersFor,
+  getAuditSendStatus,
+  sendAuditMessage
+} from "../services/AuditServices/SendAuditMessageService";
 
 export const indexDevices = async (req: Request, res: Response): Promise<Response> => {
   const devices = await ListAuditDevicesService({ user: req.user });
@@ -113,7 +118,37 @@ export const listMessages = async (req: Request, res: Response): Promise<Respons
     user: req.user
   });
 
-  return res.json(result);
+  const ids = Array.isArray((result as any)?.messages)
+    ? (result as any).messages.map((m: any) => String(m.id))
+    : [];
+  const auditSenders = await auditSendersFor(ids);
+
+  return res.json({ ...(result as any), auditSenders });
+};
+
+export const sendStatus = async (req: Request, res: Response): Promise<Response> => {
+  const { ticketId } = req.query as { ticketId?: string };
+  if (!ticketId) throw new AppError("ERR_NO_TICKET_FOUND", 400);
+  const status = await getAuditSendStatus(req.user, ticketId);
+  return res.json(status);
+};
+
+export const sendMessage = async (req: Request, res: Response): Promise<Response> => {
+  const { ticketId, body, confirmArchived } = (req.body || {}) as {
+    ticketId?: number | string;
+    body?: string;
+    confirmArchived?: boolean;
+  };
+  if (!ticketId) throw new AppError("ERR_NO_TICKET_FOUND", 400);
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const result = await sendAuditMessage({
+    user: req.user,
+    ticketId,
+    body: typeof body === "string" ? body : "",
+    confirmArchived: confirmArchived === true,
+    ip: String(req.headers["cf-connecting-ip"] || forwarded || req.ip || "")
+  });
+  return res.status(201).json(result);
 };
 
 export const exportAudit = async (req: Request, res: Response): Promise<void> => {
