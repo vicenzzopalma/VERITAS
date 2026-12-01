@@ -139,6 +139,12 @@ describe("AuditSendPolicy", () => {
     expect(evaluateAuditSend({ ...arq, confirmArchived: true })).toEqual({ ok: true });
   });
 
+  it("estado desconhecido também exige confirmação", () => {
+    const desc = { ...base, archivedState: "desconhecido" as const };
+    expect(evaluateAuditSend(desc)).toMatchObject({ code: "ERR_AUDIT_ARCHIVED_CONFIRM", status: 409 });
+    expect(evaluateAuditSend({ ...desc, confirmArchived: true })).toEqual({ ok: true });
+  });
+
   it("grupo é recusado", () => {
     expect(evaluateAuditSend({ ...base, isGroup: true })).toMatchObject({ code: "ERR_AUDIT_GROUP_NOT_ALLOWED" });
   });
@@ -186,7 +192,13 @@ describe("SendAuditMessageService", () => {
   it("envia pelo serviço normal com o ticket (conexão do ticket) e grava log 'sent'", async () => {
     const ticket = makeTicket();
     mockTicketFind.mockResolvedValue(ticket);
-    const r = await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "Olá", ip: "1.2.3.4" });
+    await expectAppError(
+      sendAuditMessage({ user: ADMIN, ticketId: 77, body: "Olá" }),
+      "ERR_AUDIT_ARCHIVED_CONFIRM",
+      409
+    );
+    expect(mockSend).not.toHaveBeenCalled();
+    const r = await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "Olá", ip: "1.2.3.4", confirmArchived: true });
     expect(r).toEqual({ messageId: "3EB0ABC", ticketId: 77, archivedState: "desconhecido" });
     expect(mockSend).toHaveBeenCalledWith({ body: "Olá", ticket });
     expect(mockLogCreate).toHaveBeenCalledWith(
@@ -260,8 +272,16 @@ describe("SendAuditMessageService", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
+  it("conversa confirmada livre envia sem confirmação", async () => {
+    mockTicketFind.mockResolvedValue(makeTicket());
+    mockStoreArchived.mockReturnValue(false);
+    const r = await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "x" });
+    expect(r.archivedState).toBe("livre");
+  });
+
   it("limite por destino: segundo envio imediato recebe 429", async () => {
     mockTicketFind.mockResolvedValue(makeTicket());
+    mockStoreArchived.mockReturnValue(false);
     await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "1" });
     await expectAppError(sendAuditMessage({ user: ADMIN, ticketId: 77, body: "2" }), "ERR_AUDIT_RATE_LIMIT", 429);
     expect(mockSend).toHaveBeenCalledTimes(1);
@@ -269,6 +289,7 @@ describe("SendAuditMessageService", () => {
 
   it("falha do provider grava log 'failed' e propaga erro", async () => {
     mockTicketFind.mockResolvedValue(makeTicket());
+    mockStoreArchived.mockReturnValue(false);
     mockSend.mockRejectedValue(new AppError("ERR_SENDING_WAPP_MSG"));
     await expectAppError(sendAuditMessage({ user: ADMIN, ticketId: 77, body: "x" }), "ERR_SENDING_WAPP_MSG", 400);
     expect(mockLogCreate).toHaveBeenCalledWith(
