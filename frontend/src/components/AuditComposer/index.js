@@ -4,17 +4,10 @@ import {
   InputBase,
   IconButton,
   CircularProgress,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogContentText,
-  DialogActions,
-  Button,
   Tooltip,
 } from "@material-ui/core";
 import SendIcon from "@material-ui/icons/Send";
 import CloseIcon from "@material-ui/icons/Close";
-import ArchiveIcon from "@material-ui/icons/Archive";
 import WarningIcon from "@material-ui/icons/ReportProblemOutlined";
 import { toast } from "react-toastify";
 import api from "../../services/api";
@@ -125,14 +118,6 @@ const useStyles = makeStyles((theme) => {
       gap: 6,
       flexWrap: "wrap",
     },
-    archived: {
-      fontSize: 12,
-      fontWeight: 600,
-      color: theme.palette.warning.main,
-      display: "flex",
-      alignItems: "center",
-      gap: 6,
-    },
     blocked: {
       flex: "none",
       borderTop: `1px solid ${c.border || theme.palette.divider}`,
@@ -164,20 +149,15 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
   const classes = useStyles();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
   const inputRef = useRef(null);
-  const isArchived = status?.archivedState === "arquivada";
-  // Sem confirmação de que a conversa está livre, o envio pede confirmação (regra do dono).
-  const needsConfirm = status?.archivedState !== "livre";
 
   useEffect(() => {
     setText("");
-    setConfirmOpen(false);
     const t = setTimeout(() => inputRef.current && inputRef.current.focus(), 50);
     return () => clearTimeout(t);
   }, [chat?.ticketId]);
 
-  const doSend = async (confirmArchived) => {
+  const doSend = async () => {
     const body = text;
     if (!body.trim() || sending || !chat?.ticketId) return;
     setSending(true);
@@ -185,21 +165,13 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
       await api.post("/audit/messages/send", {
         ticketId: chat.ticketId,
         body,
-        confirmArchived: confirmArchived === true,
       });
       setText("");
-      setConfirmOpen(false);
       if (onSent) onSent();
     } catch (err) {
       const code = err?.response?.data?.error || err?.response?.data?.message;
-      if (code === "ERR_AUDIT_ARCHIVED_CONFIRM") {
-        // O backend sabe que a conversa está arquivada: pede confirmação explícita.
-        if (onStatusStale) onStatusStale();
-        setConfirmOpen(true);
-      } else {
-        if (code === "ERR_AUDIT_WHATSAPP_DISCONNECTED" && onStatusStale) onStatusStale();
-        toast.error(errorText(err), { toastId: `audit-send-${code || "x"}` });
-      }
+      if (code === "ERR_AUDIT_WHATSAPP_DISCONNECTED" && onStatusStale) onStatusStale();
+      toast.error(errorText(err), { toastId: `audit-send-${code || "x"}` });
     } finally {
       setSending(false);
       setTimeout(() => inputRef.current && inputRef.current.focus(), 30);
@@ -208,11 +180,7 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
 
   const submit = () => {
     if (!text.trim()) return;
-    if (needsConfirm) {
-      setConfirmOpen(true);
-      return;
-    }
-    doSend(false);
+    doSend();
   };
 
   const onKeyDown = (e) => {
@@ -224,18 +192,6 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
 
   return (
     <div className={classes.root}>
-      {isArchived && (
-        <div className={classes.archived}>
-          <ArchiveIcon style={{ fontSize: 16 }} />
-          Conversa ARQUIVADA no WhatsApp desta conexão. O envio pede confirmação.
-        </div>
-      )}
-      {!isArchived && needsConfirm && (
-        <div className={classes.hint}>
-          <ArchiveIcon style={{ fontSize: 14 }} />
-          Não foi possível confirmar se a conversa está arquivada no celular. O envio pede confirmação.
-        </div>
-      )}
       <div className={classes.row}>
         <Tooltip title="Fechar barra de digitação">
           <IconButton size="small" onClick={onClose} aria-label="Fechar barra de digitação" style={{ marginBottom: 6 }}>
@@ -272,24 +228,6 @@ const AuditComposer = ({ chat, status, onClose, onSent, onStatusStale }) => {
         <span>Enter envia · Shift+Enter nova linha</span>
       </div>
 
-      <Dialog open={confirmOpen} onClose={() => !sending && setConfirmOpen(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>{isArchived ? "Conversa arquivada" : "Confirmar envio"}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            {isArchived
-              ? `Esta conversa está ARQUIVADA no WhatsApp da conexão ${status?.whatsappName || ""}. Enviar uma mensagem pode tirá-la do arquivo no celular. Deseja enviar mesmo assim?`
-              : `Não foi possível confirmar se esta conversa está arquivada no WhatsApp da conexão ${status?.whatsappName || ""}. Se estiver, enviar pode tirá-la do arquivo no celular. Deseja enviar?`}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmOpen(false)} disabled={sending}>
-            Cancelar
-          </Button>
-          <Button color="primary" variant="contained" onClick={() => doSend(true)} disabled={sending}>
-            {isArchived ? "Enviar mesmo assim" : "Enviar"}
-          </Button>
-        </DialogActions>
-      </Dialog>
     </div>
   );
 };

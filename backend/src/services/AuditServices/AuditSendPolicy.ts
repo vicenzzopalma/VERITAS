@@ -12,7 +12,6 @@ export type AuditSendErrorCode =
   | "ERR_AUDIT_EMPTY_BODY"
   | "ERR_AUDIT_BODY_TOO_LONG"
   | "ERR_AUDIT_WHATSAPP_DISCONNECTED"
-  | "ERR_AUDIT_ARCHIVED_CONFIRM"
   | "ERR_AUDIT_RATE_LIMIT"
   | "ERR_AUDIT_GROUP_NOT_ALLOWED";
 
@@ -49,8 +48,6 @@ export interface EvaluateInput {
   whatsappStatus?: string | null;
   sessionActive: boolean;
   isGroup: boolean;
-  archivedState: ArchivedState;
-  confirmArchived: boolean;
   body: string;
 }
 
@@ -58,7 +55,8 @@ export type EvaluateResult =
   | { ok: true }
   | { ok: false; code: AuditSendErrorCode; status: number };
 
-// Ordem: permissão, conteúdo, conexão, arquivada. O limite por destino fica no limitador.
+// Ordem: permissão, conteúdo, grupo, conexão. O limite por destino fica no limitador.
+// Decisão do dono (01/12): conversa arquivada não exige confirmação.
 export const evaluateAuditSend = (input: EvaluateInput): EvaluateResult => {
   if (!canSendFromAudit(input.user)) {
     return { ok: false, code: "ERR_AUDIT_SEND_FORBIDDEN", status: 403 };
@@ -75,11 +73,6 @@ export const evaluateAuditSend = (input: EvaluateInput): EvaluateResult => {
   }
   if (!isConnectedStatus(input.whatsappStatus) || !input.sessionActive) {
     return { ok: false, code: "ERR_AUDIT_WHATSAPP_DISCONNECTED", status: 409 };
-  }
-  // Regra do dono: nunca tocar em arquivada sem querer. Sem confirmação de que a
-  // conversa está livre (arquivada OU desconhecido), o envio exige confirmação explícita.
-  if (input.archivedState !== "livre" && input.confirmArchived !== true) {
-    return { ok: false, code: "ERR_AUDIT_ARCHIVED_CONFIRM", status: 409 };
   }
   return { ok: true };
 };

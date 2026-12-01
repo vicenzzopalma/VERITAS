@@ -130,7 +130,6 @@ interface SendRequest {
   user: WhatsappAccessUser;
   ticketId: number | string;
   body: string;
-  confirmArchived?: boolean;
   ip?: string;
 }
 
@@ -147,7 +146,6 @@ export const sendAuditMessage = async ({
   user,
   ticketId,
   body,
-  confirmArchived = false,
   ip
 }: SendRequest): Promise<{ messageId: string; ticketId: number; archivedState: ArchivedState }> => {
   const ticket = await loadTicket(ticketId);
@@ -172,7 +170,6 @@ export const sendAuditMessage = async ({
     contactNumber: ticket.contact.number,
     body: text.slice(0, 4096),
     archivedState,
-    confirmedArchived: confirmArchived === true,
     ip: ip || ""
   };
 
@@ -181,8 +178,6 @@ export const sendAuditMessage = async ({
     whatsappStatus: ticket.whatsapp.status,
     sessionActive: hasActiveSession(ticket.whatsappId),
     isGroup: Boolean(ticket.isGroup || ticket.contact.isGroup),
-    archivedState,
-    confirmArchived: confirmArchived === true,
     body: text
   });
   if (!decision.ok) {

@@ -93,8 +93,6 @@ describe("AuditSendPolicy", () => {
     whatsappStatus: "CONNECTED",
     sessionActive: true,
     isGroup: false,
-    archivedState: "livre" as const,
-    confirmArchived: false,
     body: "oi"
   };
 
@@ -128,21 +126,6 @@ describe("AuditSendPolicy", () => {
     expect(evaluateAuditSend({ ...base, sessionActive: false })).toMatchObject({
       code: "ERR_AUDIT_WHATSAPP_DISCONNECTED"
     });
-  });
-
-  it("arquivada exige confirmação explícita (true estrito)", () => {
-    const arq = { ...base, archivedState: "arquivada" as const };
-    expect(evaluateAuditSend(arq)).toMatchObject({ code: "ERR_AUDIT_ARCHIVED_CONFIRM", status: 409 });
-    expect(evaluateAuditSend({ ...arq, confirmArchived: "true" as any })).toMatchObject({
-      code: "ERR_AUDIT_ARCHIVED_CONFIRM"
-    });
-    expect(evaluateAuditSend({ ...arq, confirmArchived: true })).toEqual({ ok: true });
-  });
-
-  it("estado desconhecido também exige confirmação", () => {
-    const desc = { ...base, archivedState: "desconhecido" as const };
-    expect(evaluateAuditSend(desc)).toMatchObject({ code: "ERR_AUDIT_ARCHIVED_CONFIRM", status: 409 });
-    expect(evaluateAuditSend({ ...desc, confirmArchived: true })).toEqual({ ok: true });
   });
 
   it("grupo é recusado", () => {
@@ -192,13 +175,7 @@ describe("SendAuditMessageService", () => {
   it("envia pelo serviço normal com o ticket (conexão do ticket) e grava log 'sent'", async () => {
     const ticket = makeTicket();
     mockTicketFind.mockResolvedValue(ticket);
-    await expectAppError(
-      sendAuditMessage({ user: ADMIN, ticketId: 77, body: "Olá" }),
-      "ERR_AUDIT_ARCHIVED_CONFIRM",
-      409
-    );
-    expect(mockSend).not.toHaveBeenCalled();
-    const r = await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "Olá", ip: "1.2.3.4", confirmArchived: true });
+    const r = await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "Olá", ip: "1.2.3.4" });
     expect(r).toEqual({ messageId: "3EB0ABC", ticketId: 77, archivedState: "desconhecido" });
     expect(mockSend).toHaveBeenCalledWith({ body: "Olá", ticket });
     expect(mockLogCreate).toHaveBeenCalledWith(
@@ -236,28 +213,22 @@ describe("SendAuditMessageService", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it("conversa arquivada sem confirmação: 409; com confirmação: envia", async () => {
+  it("conversa arquivada envia sem pedir confirmação (decisão do dono)", async () => {
     mockTicketFind.mockResolvedValue(makeTicket());
     mockStoreArchived.mockReturnValue(true);
-    await expectAppError(
-      sendAuditMessage({ user: ADMIN, ticketId: 77, body: "x" }),
-      "ERR_AUDIT_ARCHIVED_CONFIRM",
-      409
-    );
-    expect(mockSend).not.toHaveBeenCalled();
-    const r = await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "x", confirmArchived: true });
+    const r = await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "x" });
     expect(r.archivedState).toBe("arquivada");
+    expect(mockSend).toHaveBeenCalledTimes(1);
     expect(mockLogCreate).toHaveBeenLastCalledWith(
-      expect.objectContaining({ status: "sent", confirmedArchived: true, archivedState: "arquivada" })
+      expect.objectContaining({ status: "sent", archivedState: "arquivada" })
     );
   });
 
-  it("arquivada pela fonte do retorno_ia também exige confirmação", async () => {
+  it("estado desconhecido também envia sem confirmação", async () => {
     mockTicketFind.mockResolvedValue(makeTicket());
-    mockSituacao.mockImplementation((_c: number, jid: string) =>
-      jid === "5547999990000@s.whatsapp.net" ? "arquivada" : "sem_fonte"
-    );
-    await expectAppError(sendAuditMessage({ user: ADMIN, ticketId: 77, body: "x" }), "ERR_AUDIT_ARCHIVED_CONFIRM", 409);
+    const r = await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "x" });
+    expect(r.archivedState).toBe("desconhecido");
+    expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
   it("conexão desconectada: 409 e nada enviado", async () => {
@@ -272,7 +243,7 @@ describe("SendAuditMessageService", () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  it("conversa confirmada livre envia sem confirmação", async () => {
+  it("conversa livre envia", async () => {
     mockTicketFind.mockResolvedValue(makeTicket());
     mockStoreArchived.mockReturnValue(false);
     const r = await sendAuditMessage({ user: ADMIN, ticketId: 77, body: "x" });
