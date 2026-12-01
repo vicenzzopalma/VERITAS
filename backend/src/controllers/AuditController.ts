@@ -134,10 +134,9 @@ export const sendStatus = async (req: Request, res: Response): Promise<Response>
 };
 
 export const sendMessage = async (req: Request, res: Response): Promise<Response> => {
-  const { ticketId, body, confirmArchived } = (req.body || {}) as {
+  const { ticketId, body } = (req.body || {}) as {
     ticketId?: number | string;
     body?: string;
-    confirmArchived?: boolean;
   };
   if (!ticketId) throw new AppError("ERR_NO_TICKET_FOUND", 400);
   const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
@@ -145,7 +144,6 @@ export const sendMessage = async (req: Request, res: Response): Promise<Response
     user: req.user,
     ticketId,
     body: typeof body === "string" ? body : "",
-    confirmArchived: confirmArchived === true,
     ip: String(req.headers["cf-connecting-ip"] || forwarded || req.ip || "")
   });
   return res.status(201).json(result);
