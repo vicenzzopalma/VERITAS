@@ -14,6 +14,7 @@ import WppKey from "../models/WppKey";
 import LidMapping from "../models/LidMapping";
 import Sector from "../models/Sector";
 import UserSectorPermission from "../models/UserSectorPermission";
+import AuditSendLog from "../models/AuditSendLog";
 
 // eslint-disable-next-line
 const dbConfig = require("../config/database");
@@ -35,7 +36,8 @@ const models = [
   WppKey,
   LidMapping,
   Sector,
-  UserSectorPermission
+  UserSectorPermission,
+  AuditSendLog
 ];
 
 sequelize.addModels(models);

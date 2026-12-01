@@ -2357,6 +2357,29 @@ const handleFatalSessionError = async (sessionId: number, err: any): Promise<voi
   }
 };
 
+// Auditoria (envio): estado "arquivada" que a sessão conhece no store em memória.
+// true/false quando algum dos jids tem a conversa no store com `archived` definido;
+// undefined quando a sessão não está ativa ou não há informação.
+export const getStoreChatArchived = (
+  sessionId: number,
+  jids: string[]
+): boolean | undefined => {
+  const store = stores.get(sessionId);
+  if (!store) return undefined;
+  let conhecido: boolean | undefined;
+  for (const raw of jids) {
+    if (!raw) continue;
+    const chat: any = store.chats.get(normalizeJid(raw));
+    if (!chat || typeof chat.archived !== "boolean") continue;
+    if (chat.archived) return true;
+    conhecido = false;
+  }
+  return conhecido;
+};
+
+export const hasActiveSession = (sessionId: number): boolean =>
+  sessions.has(sessionId);
+
 const sendMessage = async (
   sessionId: number,
   to: string,
