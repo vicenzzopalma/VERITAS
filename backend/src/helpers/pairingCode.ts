@@ -11,8 +11,7 @@
  *    e pedir outro código a cada giro invalidaria o que a pessoa está digitando.
  *    Socket novo (QR novo depois de expirar) => código novo.
  */
-import fs from "fs";
-import path from "path";
+import { crmRequest } from "./crmInternalApi";
 
 export type PairingStatus = "GERANDO" | "OK" | "SEM_NUMERO" | "ERRO";
 
@@ -176,32 +175,19 @@ export const pickCrmNumber = (
 let crmCache: { at: number; phones: string[] } | null = null;
 const CRM_CACHE_MS = 60 * 1000;
 
-const crmDbPath = (): string =>
-  process.env.CRM_DB_PATH ||
-  path.resolve(process.cwd(), "..", "Gestão de celulares", "database.sqlite");
-
-/** Telefones ativos do CRM (leitura somente). Falha silenciosa: retorna []. */
+/**
+ * Telefones ativos do CRM, pela API pública dele (GET /api/public/chips).
+ * Não abre mais o database.sqlite do CRM por fora (isso chegou a apagar o WAL
+ * do CRM em produção, 03/12/2026). Falha silenciosa: retorna [].
+ */
 export const loadCrmPhones = async (): Promise<string[]> => {
   if (crmCache && Date.now() - crmCache.at < CRM_CACHE_MS) return crmCache.phones;
-  const file = crmDbPath();
-  if (!fs.existsSync(file)) return [];
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires, global-require
-    const sqlite3 = require("sqlite3");
-    const phones: string[] = await new Promise((resolve, reject) => {
-      const db = new sqlite3.Database(file, sqlite3.OPEN_READONLY, (err: Error) => {
-        if (err) return reject(err);
-        db.all(
-          "SELECT phone_number FROM numbers WHERE excluido_em IS NULL",
-          (e: Error, rows: Array<{ phone_number: string }>) => {
-            db.close();
-            if (e) return reject(e);
-            return resolve(rows.map(r => r.phone_number));
-          }
-        );
-        return undefined;
-      });
-    });
+    const { status, data } = await crmRequest("GET", "/api/public/chips", undefined, 3000);
+    if (status !== 200 || !data || !Array.isArray(data.chips)) return [];
+    const phones: string[] = data.chips
+      .map((c: { phone_number?: string }) => String(c.phone_number || ""))
+      .filter(Boolean);
     crmCache = { at: Date.now(), phones };
     return phones;
   } catch {

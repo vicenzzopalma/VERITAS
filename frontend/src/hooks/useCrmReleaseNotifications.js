@@ -49,7 +49,7 @@ const useCrmReleaseNotifications = (user, onOpen) => {
 	const onOpenRef = useRef(onOpen);
 	onOpenRef.current = onOpen;
 
-	const enabled = Boolean(user?.id) && user?.profile !== "operator";
+	const enabled = Boolean(user?.id) && user?.profile !== "operator" && user?.profile !== "viewer";
 	const sectorsKey = JSON.stringify(enabled ? getWatchedSectors(user) : []);
 
 	// Pede permissão no primeiro clique (navegadores ignoram pedidos sem interação).

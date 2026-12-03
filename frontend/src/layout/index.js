@@ -45,6 +45,7 @@ const PROFILE_LABELS = {
   operator: "Operador",
   whatsapp_control: "WhatsApp Control",
   whatsapp_control_high: "WhatsApp Control (alto)",
+  viewer: "Apenas visualização",
 };
 
 const PAGE_TITLES = [
@@ -349,12 +350,15 @@ const LoggedInLayout = ({ children }) => {
     return <BackdropLoading />;
   }
 
+  // "Apenas visualização": só o CRM; nada que chame a API do VERITAS (o backend dá 403).
+  const isViewer = user?.profile === "viewer";
   const isCollapsed = !isMobile && collapsed;
   // Mesma regra do layout anterior: no CRM o iframe tem cabeçalho próprio.
   const isCrm =
     pathname.startsWith("/whatsapp-control") ||
     user?.profile === "whatsapp_control" ||
-    user?.profile === "whatsapp_control_high";
+    user?.profile === "whatsapp_control_high" ||
+    isViewer;
   const { title, group } = getPageMeta(pathname);
 
   const sidebar = (
@@ -374,7 +378,9 @@ const LoggedInLayout = ({ children }) => {
       {/* No CRM (iframe escuro) o menu lateral fica sempre no tema escuro. */}
       {isCrm ? <MUIThemeProvider theme={crmTheme}>{sidebar}</MUIThemeProvider> : sidebar}
 
-      <UserModal open={userModalOpen} onClose={() => setUserModalOpen(false)} userId={user?.id} />
+      {!isViewer && (
+        <UserModal open={userModalOpen} onClose={() => setUserModalOpen(false)} userId={user?.id} />
+      )}
 
       <Menu
         id="user-menu"
@@ -392,12 +398,14 @@ const LoggedInLayout = ({ children }) => {
           </div>
         </div>
         <Divider style={{ margin: "4px 0" }} />
+        {!isViewer && (
         <MenuItem onClick={handleOpenUserModal}>
           <ListItemIcon style={{ minWidth: 32 }}>
             <PersonOutline fontSize="small" />
           </ListItemIcon>
           {i18n.t("mainDrawer.appBar.user.profile")}
         </MenuItem>
+        )}
         <MenuItem onClick={toggleTheme}>
           <ListItemIcon style={{ minWidth: 32 }}>
             {darkMode ? <WbSunnyOutlined fontSize="small" /> : <Brightness4Outlined fontSize="small" />}

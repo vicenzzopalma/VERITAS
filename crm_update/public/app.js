@@ -5064,6 +5064,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Mini botão de QR: aparece só em chip cadastrado no VERITAS e que não está conectado.
   function renderVeritasQrButton(num) {
     if (!isInsideVeritas || !num) return '';
+    // Somente leitura não reconecta chip (o QR vem do VERITAS, que bloqueia esse perfil).
+    if (currentUser && (currentUser.isReadonly === 1 || currentUser.isReadonly === true)) return '';
     const conn = veritasConnections[num.id];
     if (!conn || conn.status === 'CONNECTED') return '';
     return `<button type="button" class="btn-veritas-qr" data-whatsapp-id="${conn.whatsappId}" title="Abrir QR Code para conectar este número"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm11-2h2v2h-2v-2zm-3 0h2v3h-2v-3zm5 3h3v2h-3v-2zm-5 2h3v3h-3v-3zm5 2h3v1h-3v-1zm1-7h2v3h-2v-3z"/></svg></button>`;

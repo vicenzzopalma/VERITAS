@@ -15,7 +15,8 @@ import {
   isAnyAdmin,
   MASTER_ADMIN_EMAIL,
   MASTER_ADMIN_PROFILE,
-  OPERATIONAL_ADMIN_PROFILE
+  OPERATIONAL_ADMIN_PROFILE,
+  isViewerProfile
 } from "../services/WhatsappService/WhatsappAccessPolicy";
 import {
   getUserSectorPermissions,
@@ -67,19 +68,22 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     profile = OPERATIONAL_ADMIN_PROFILE;
   }
 
+  // "Apenas visualização": sem conexão, fila, setor ou acesso a Conexões.
+  const viewer = isViewerProfile(profile);
+
   const user = await CreateUserService({
     email,
     password,
     name,
     profile: profile || "user",
     status: status || "active",
-    queueIds,
-    whatsappId,
-    canAccessConnections,
-    connectionSectors
+    queueIds: viewer ? [] : queueIds,
+    whatsappId: viewer ? undefined : whatsappId,
+    canAccessConnections: viewer ? false : canAccessConnections,
+    connectionSectors: viewer ? [] : connectionSectors
   });
 
-  if (Array.isArray(sectorPermissions) && sectorPermissions.length > 0 && isMasterAdmin(req.user)) {
+  if (!viewer && Array.isArray(sectorPermissions) && sectorPermissions.length > 0 && isMasterAdmin(req.user)) {
     await updateUserSectorPermissions(user.id, sectorPermissions, req.user);
   }
 
@@ -133,12 +137,15 @@ export const update = async (
     finalProfile = OPERATIONAL_ADMIN_PROFILE;
   }
 
+  const viewer = isViewerProfile(finalProfile);
   const user = await UpdateUserService({
-    userData: { email, password, name, profile: finalProfile, queueIds, whatsappId, status, canAccessConnections, connectionSectors },
+    userData: viewer
+      ? { email, password, name, profile: finalProfile, queueIds: [], whatsappId: undefined, status, canAccessConnections: false, connectionSectors: [] }
+      : { email, password, name, profile: finalProfile, queueIds, whatsappId, status, canAccessConnections, connectionSectors },
     userId
   });
 
-  if (Array.isArray(sectorPermissions) && isMasterAdmin(req.user) && !isTargetMaster) {
+  if (!viewer && Array.isArray(sectorPermissions) && isMasterAdmin(req.user) && !isTargetMaster) {
     await updateUserSectorPermissions(userId, sectorPermissions, req.user);
   }
 

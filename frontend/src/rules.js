@@ -13,6 +13,11 @@ const rules = {
 		static: [],
 	},
 
+	// Apenas visualização: só a tela do CRM, nenhuma permissão aqui.
+	viewer: {
+		static: [],
+	},
+
 	user: {
 		static: [],
 	},

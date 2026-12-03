@@ -686,6 +686,9 @@ function getDb() {
   return db;
 }
 
+let backupRunning = false;
+let backupPending = false;
+
 async function syncBackup() {
   const destDir = 'K:\\BACKOFFICE\\Vicenzzo\\banco de dados';
   const destPath = path.join(destDir, 'database.sqlite');
@@ -696,19 +699,28 @@ async function syncBackup() {
       fs.mkdirSync(destDir, { recursive: true });
     }
     
-    // 2. Fazer checkpoint do WAL para garantir integridade física das transações ativas
-    if (db) {
-      await db.run('PRAGMA wal_checkpoint(PASSIVE)');
+    // 2. Cópia consistente pela própria conexão (VACUUM INTO) e troca atômica.
+    // Antes era fs.copyFile do arquivo do banco: abrir e fechar o arquivo dentro
+    // deste processo solta os locks POSIX do SQLite, e aí qualquer outro processo
+    // que abrisse o banco podia apagar o WAL em uso e deixar o arquivo em disco
+    // inconsistente (aconteceu em 03/12/2026).
+    if (!db) return;
+    if (backupRunning) {
+      backupPending = true;
+      return;
     }
-    
-    // 3. Copiar o arquivo físico
-    fs.copyFile(dbPath, destPath, (err) => {
-      if (err) {
-        console.error('[BACKUP] Erro ao copiar banco de dados para K:\\:', err);
-      } else {
-        // console.log('[BACKUP] Banco de dados copiado com sucesso para K:\\');
-      }
-    });
+    backupRunning = true;
+    try {
+      do {
+        backupPending = false;
+        const tmpPath = destPath + '.tmp';
+        try { fs.unlinkSync(tmpPath); } catch (e) {}
+        await db.run('VACUUM INTO ?', [tmpPath]);
+        fs.renameSync(tmpPath, destPath);
+      } while (backupPending);
+    } finally {
+      backupRunning = false;
+    }
   } catch (err) {
     console.error('[BACKUP] Falha ao processar sincronização de backup:', err);
   }

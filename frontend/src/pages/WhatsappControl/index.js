@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { makeStyles, Box, CircularProgress } from "@material-ui/core";
 import QrcodeModal from "../../components/QrcodeModal";
+import { AuthContext } from "../../context/Auth/AuthContext";
 
 const useStyles = makeStyles(() => ({
   root: {
@@ -33,11 +34,14 @@ const WhatsappControl = () => {
   const [token, setToken] = useState("");
   const [ready, setReady] = useState(false);
   const [qrWhatsappId, setQrWhatsappId] = useState(null);
+  const { user } = useContext(AuthContext);
+  const isViewer = user?.profile === "viewer";
 
   // O CRM (iframe, mesma origem) pede para abrir o QR de uma conexão pelo mini botão de QR.
   useEffect(() => {
     const onMessage = event => {
       if (event.origin !== window.location.origin) return;
+      if (isViewer) return; // "Apenas visualização" não reconecta chip.
       const data = event.data || {};
       if (data.type === "crm:open-qr" && Number.isInteger(data.whatsappId) && data.whatsappId > 0) {
         setQrWhatsappId(data.whatsappId);
@@ -45,7 +49,7 @@ const WhatsappControl = () => {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [isViewer]);
 
   const handleCloseQr = useCallback(() => setQrWhatsappId(null), []);
 

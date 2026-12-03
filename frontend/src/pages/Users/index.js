@@ -87,6 +87,7 @@ const PROFILE_LABELS = {
   operator: "Operador WhatsApp",
   whatsapp_control: "Gestor WhatsApp Control (Baixo)",
   whatsapp_control_high: "Gestor WhatsApp Control (Alto)",
+  viewer: "Apenas visualização",
 };
 
 const PROFILE_TONES = {
@@ -97,6 +98,7 @@ const PROFILE_TONES = {
   operator: "info",
   whatsapp_control: "warning",
   whatsapp_control_high: "warning",
+  viewer: "neutral",
   user: "neutral",
 };
 

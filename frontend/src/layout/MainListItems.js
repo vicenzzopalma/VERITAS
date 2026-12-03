@@ -162,6 +162,22 @@ const MainListItems = ({ drawerClose, collapsed = false }) => {
     </Badge>
   );
 
+  // "Apenas visualização": só a tela dedicada do CRM.
+  if (user?.profile === "viewer") {
+    return (
+      <nav onClick={drawerClose} aria-label="Navegação principal">
+        <Section label="CRM" collapsed={collapsed} />
+        <ul className={classes.list}>
+          <NavItem to="/whatsapp-control" label="CRM" tooltip={CRM_TOOLTIP} icon={<PhoneAndroidIcon />} collapsed={collapsed} />
+        </ul>
+        <Section label="Conta" collapsed={collapsed} />
+        <ul className={classes.list}>
+          <LogoutItem collapsed={collapsed} onClick={handleLogout} />
+        </ul>
+      </nav>
+    );
+  }
+
   // Perfil Whatsapp Control: CRM, conexões e (nível alto) auditoria.
   if (user?.profile === "whatsapp_control" || user?.profile === "whatsapp_control_high") {
     const isHigh = user?.profile === "whatsapp_control_high";

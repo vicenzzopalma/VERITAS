@@ -18,8 +18,8 @@ import {
   isWatching
 } from "../../../helpers/pairingCode";
 
-// CRM inexistente: nada de leitura de arquivo real nos testes.
-process.env.CRM_DB_PATH = "/caminho/que/nao/existe.sqlite";
+// CRM inexistente: loadCrmPhones devolve [] (porta de descarte).
+process.env.CRM_INTERNAL_URL = "http://127.0.0.1:9";
 
 const makeSocket = (codes: string[] = ["ABCD1234"], creds: any = {}) => {
   const calls: string[] = [];

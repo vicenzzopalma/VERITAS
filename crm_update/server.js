@@ -116,6 +116,33 @@ app.use((req, res, next) => {
   next();
 });
 
+// Perfil "Apenas visualização" do VERITAS (profile 'viewer'): no CRM vira usuário
+// somente leitura. O papel VERITAS_VIEWER marca que o rebaixamento veio do VERITAS,
+// para desfazer quando o perfil mudar lá.
+const VERITAS_VIEWER_ROLE = 'VERITAS_VIEWER';
+
+async function applyVeritasViewer(db, user, email) {
+  const changed = user.is_readonly !== 1 || user.allow_edit_devices !== 0 || user.allow_manage_users !== 0 ||
+    user.allow_dashboard !== 0 || user.role !== VERITAS_VIEWER_ROLE || (email && user.email !== email);
+  if (!changed) return;
+  await db.run(
+    "UPDATE users SET email = COALESCE(?, email), role = ?, is_readonly = 1, allow_edit_devices = 0, allow_manage_users = 0, allow_dashboard = 0, atualizado_em = datetime('now') WHERE id = ?",
+    [email || null, VERITAS_VIEWER_ROLE, user.id]
+  );
+  Object.assign(user, { role: VERITAS_VIEWER_ROLE, is_readonly: 1, allow_edit_devices: 0, allow_manage_users: 0, allow_dashboard: 0 });
+  if (email) user.email = email;
+  await refreshUserSessions(user.id);
+}
+
+async function undoVeritasViewer(db, user) {
+  await db.run(
+    "UPDATE users SET role = 'MANAGER', is_readonly = 0, allow_edit_devices = 1, allow_dashboard = 1, atualizado_em = datetime('now') WHERE id = ?",
+    [user.id]
+  );
+  Object.assign(user, { role: 'MANAGER', is_readonly: 0, allow_edit_devices: 1, allow_dashboard: 1 });
+  await refreshUserSessions(user.id);
+}
+
 // Função Centralizada para Resolver o Usuário do Veritas via Token SSO JWT
 const ssoPermissionLocks = new Map();
 
@@ -130,6 +157,8 @@ async function resolveUserFromSsoToken(ssoToken) {
 
     const profile = (decoded.profile || 'user').toLowerCase().trim();
     const isWhatsappControl = profile === 'whatsapp_control' || profile === 'whatsapp_control_high';
+    // Perfil "Apenas visualização" do VERITAS: no CRM fica somente leitura.
+    const isVeritasViewer = profile === 'viewer';
     const normalizedEmail = (decoded.email || '').toLowerCase().trim();
     const isMasterAdmin = normalizedEmail === 'vicenzzo.mastronikolis@realess.com.br' && (profile === 'admin_master' || profile === 'admin');
     const isAdmin = ['admin', 'admin_master', 'admin_operational'].includes(profile) || normalizedEmail.startsWith('admin');
@@ -202,11 +231,18 @@ async function resolveUserFromSsoToken(ssoToken) {
       'SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1',
       [email]
     );
-    if (!targetUser) targetUser = await db.get(
+    if (!targetUser && isVeritasViewer) {
+      // Visualização: nunca casar por nome (rebaixaria outra pessoa com o mesmo nome).
+      targetUser = await db.get(
+        "SELECT * FROM users WHERE LOWER(username) = ? AND (email IS NULL OR email = '' OR LOWER(email) = ?) LIMIT 1",
+        [emailPrefix.toLowerCase(), email]
+      );
+    }
+    if (!targetUser && !isVeritasViewer) targetUser = await db.get(
       'SELECT * FROM users WHERE LOWER(username) = ? LIMIT 1',
       [emailPrefix.toLowerCase()]
     );
-    if (!targetUser && rawName) {
+    if (!targetUser && rawName && !isVeritasViewer) {
       targetUser = await db.get(
         'SELECT * FROM users WHERE LOWER(name) = ? OR LOWER(username) = ? LIMIT 1',
         [rawName.toLowerCase(), rawName.toLowerCase()]
@@ -214,7 +250,7 @@ async function resolveUserFromSsoToken(ssoToken) {
     }
 
     // 2. Se não encontrou e tem primeiro nome, tentar primeiro nome
-    if (!targetUser && firstName) {
+    if (!targetUser && firstName && !isVeritasViewer) {
       targetUser = await db.get(
         `SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(name) = ?`,
         [firstName.toLowerCase(), firstName.toLowerCase()]
@@ -224,20 +260,32 @@ async function resolveUserFromSsoToken(ssoToken) {
     // 3. Se ainda não existe no CRM, cria o usuário para preservar a identidade individual
     const allowAllTabs = isMasterAdmin ? 1 : 0;
     if (!targetUser && (rawName || emailPrefix)) {
-      const newUsername = (emailPrefix || rawName.toLowerCase().replace(/\s+/g, '.')).slice(0, 30);
+      let newUsername = (emailPrefix || rawName.toLowerCase().replace(/\s+/g, '.')).slice(0, 30);
+      if (isVeritasViewer) {
+        const clash = await db.get('SELECT id FROM users WHERE LOWER(username) = ? LIMIT 1', [newUsername.toLowerCase()]);
+        if (clash) newUsername = `${newUsername.slice(0, 24)}.${Date.now() % 100000}`;
+      }
       const newName = rawName || emailPrefix;
       const defaultPasswordHash = await bcrypt.hash(Math.random().toString(36), 10);
 
       const insertRes = await db.run(
         `INSERT INTO users (username, email, role, password_hash, name, is_readonly, allow_all_tabs, allow_edit_devices, allow_manage_users, allow_dashboard, is_active, criado_em)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, datetime('now'))`,
-        [newUsername, email, isMasterAdmin ? 'MASTER' : (isAdmin ? 'MANAGER' : 'MANAGER'), defaultPasswordHash, newName, 0, allowAllTabs, 1, isAdmin ? 1 : 0]
+        isVeritasViewer
+          ? [newUsername, email, VERITAS_VIEWER_ROLE, defaultPasswordHash, newName, 1, 0, 0, 0]
+          : [newUsername, email, isMasterAdmin ? 'MASTER' : (isAdmin ? 'MANAGER' : 'MANAGER'), defaultPasswordHash, newName, 0, allowAllTabs, 1, isAdmin ? 1 : 0]
       );
       targetUser = await db.get('SELECT * FROM users WHERE id = ?', [insertRes.lastID]);
       console.log(`[SSO] Usuário sincronizado automaticamente do Veritas: ${newUsername} (${newName}) [allow_all_tabs=${allowAllTabs}]`);
     }
 
-    if (targetUser) {
+    if (targetUser && isVeritasViewer) {
+      await applyVeritasViewer(db, targetUser, email);
+    } else if (targetUser) {
+      if (targetUser.role === VERITAS_VIEWER_ROLE) {
+        // Deixou de ser "Apenas visualização" no VERITAS: devolve a escrita.
+        await undoVeritasViewer(db, targetUser);
+      }
       const nextRole = isMasterAdmin ? 'MASTER' : (isAdmin && targetUser.role !== 'VIEWER' ? 'MANAGER' : (targetUser.role || 'MANAGER'));
       await db.run('UPDATE users SET email = ?, role = ? WHERE id = ?', [email, nextRole, targetUser.id]);
       targetUser.email = email;
@@ -412,6 +460,25 @@ app.use(async (req, res, next) => {
 
 // Servir arquivos estáticos
 app.use(express.static(path.join(__dirname, 'public')));
+
+// Usuário somente leitura (VISUALIZADOR, inclusive o perfil "Apenas visualização"
+// do VERITAS) não grava nada pela API HTTP. Leituras (GET) seguem liberadas.
+const READONLY_WRITE_EXEMPT = ['/api/auth/login', '/api/auth/logout'];
+app.use(async (req, res, next) => {
+  if (!req.path.startsWith('/api/') || ['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  if (READONLY_WRITE_EXEMPT.includes(req.path) || req.path.startsWith('/api/public/') || req.path.startsWith('/api/integrations/veritas/')) return next();
+  if (!req.session || !req.session.userId) return next();
+  try {
+    const dbUser = await getDb().get('SELECT * FROM users WHERE id = ?', [req.session.userId]);
+    if (dbUser && PolicyEngine.determineRole(dbUser) === 'VIEWER') {
+      return res.status(403).json({ error: 'Você possui permissão apenas de visualização e não pode fazer alterações.' });
+    }
+  } catch (err) {
+    console.error('[READONLY] Falha ao conferir permissão de escrita:', err);
+    return res.status(500).json({ error: 'Erro interno do servidor' });
+  }
+  return next();
+});
 
 // Integrar Session Parser com WebSocket Upgrade
 server.on('upgrade', (request, socket, head) => {
@@ -824,6 +891,127 @@ function requireVeritasToken(req, res, next) {
     });
   }
   next();
+}
+
+// Sincronização de usuário criado/editado no VERITAS. Roda dentro do processo do
+// CRM: o backend do VERITAS não abre mais este banco direto (abrir o arquivo por
+// fora, com o CRM no ar, chegou a apagar o WAL e deixar o arquivo em disco inconsistente).
+app.post('/api/integrations/veritas/sync-user', requireVeritasToken, async (req, res) => {
+  try {
+    const result = await syncUserFromVeritas(req.body || {});
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('[CRM SYNC] Erro ao sincronizar usuário do VERITAS:', err);
+    return res.status(500).json({ error: 'Erro interno ao sincronizar usuário' });
+  }
+});
+
+function normalizeSectorList(raw) {
+  let v = raw;
+  if (typeof v === 'string') {
+    try { v = JSON.parse(v); } catch (e) { v = [v]; }
+  }
+  return Array.isArray(v) ? v.map(String).map(s => s.trim()).filter(Boolean) : [];
+}
+
+// Mesmas regras do antigo SyncUserToCrmService do backend do VERITAS.
+async function syncUserFromVeritas({ email: rawEmail, name, profile: rawProfile, connectionSectors, sectorPermissions }) {
+  const db = getDb();
+  const email = String(rawEmail || '').toLowerCase().trim();
+  const rawName = String(name || '').trim();
+  const emailPrefix = email.includes('@') ? email.split('@')[0].trim() : email;
+  const profile = String(rawProfile || '').toLowerCase().trim();
+  if (!email && !rawName) return { skipped: 'sem email e nome' };
+
+  if (profile === 'viewer') {
+    let user = await db.get('SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1', [email]);
+    if (!user) {
+      user = await db.get(
+        "SELECT * FROM users WHERE LOWER(username) = ? AND (email IS NULL OR email = '' OR LOWER(email) = ?) LIMIT 1",
+        [emailPrefix.toLowerCase(), email]
+      );
+    }
+    if (!user) {
+      let username = (emailPrefix || rawName.toLowerCase().replace(/\s+/g, '.')).slice(0, 30);
+      const clash = await db.get('SELECT id FROM users WHERE LOWER(username) = ? LIMIT 1', [username.toLowerCase()]);
+      if (clash) username = `${username.slice(0, 24)}.${Date.now() % 100000}`;
+      const hash = await bcrypt.hash(Math.random().toString(36), 10);
+      const ins = await db.run(
+        `INSERT INTO users (username, email, role, password_hash, name, is_readonly, allow_all_tabs, allow_edit_devices, allow_manage_users, allow_dashboard, is_active, criado_em)
+         VALUES (?, ?, ?, ?, ?, 1, 0, 0, 0, 0, 1, datetime('now'))`,
+        [username, email, VERITAS_VIEWER_ROLE, hash, rawName || username]
+      );
+      return { userId: ins.lastID, created: true, viewer: true };
+    }
+    await applyVeritasViewer(db, user, email);
+    return { userId: user.id, viewer: true };
+  }
+
+  // Deixou de ser "Apenas visualização": devolve a escrita no CRM.
+  const wasViewer = await db.get(
+    'SELECT * FROM users WHERE role = ? AND (LOWER(email) = ? OR LOWER(username) = ?) LIMIT 1',
+    [VERITAS_VIEWER_ROLE, email, emailPrefix.toLowerCase()]
+  );
+  if (wasViewer) await undoVeritasViewer(db, wasViewer);
+
+  const isMaster = email === 'vicenzzo.mastronikolis@realess.com.br' || profile === 'admin_master';
+  const isManager = profile === 'whatsapp_control' || profile === 'whatsapp_control_high';
+  const sectors = normalizeSectorList(connectionSectors);
+  const perms = Array.isArray(sectorPermissions) ? sectorPermissions : null;
+
+  const existingUser = await db.get(
+    'SELECT id FROM users WHERE LOWER(username) = ? OR LOWER(name) = ? LIMIT 1',
+    [emailPrefix.toLowerCase(), rawName.toLowerCase()]
+  );
+
+  const hasAllSectors = perms && perms.length > 0 ? perms.every(p => p.canView) : false;
+  const allowAllTabs = isMaster ? 1 : (hasAllSectors ? 1 : 0);
+  const allowManage = isMaster ? 1 : 0;
+  // Sem nenhum setor visível vindo do Veritas, não mexer nas permissões do CRM.
+  const grantsAnyView = perms && perms.length > 0 ? perms.some(p => p.canView) : (isManager && sectors.length > 0);
+
+  if (existingUser && !isMaster && !grantsAnyView) {
+    console.log(`[CRM SYNC] Veritas não define setores para ${rawName || emailPrefix}; mantendo permissões do CRM.`);
+    return { userId: existingUser.id, kept: true };
+  }
+
+  let userId;
+  if (existingUser) {
+    userId = existingUser.id;
+    await db.run(
+      "UPDATE users SET allow_all_tabs = ?, allow_edit_devices = 1, allow_manage_users = ?, is_readonly = 0, atualizado_em = datetime('now') WHERE id = ?",
+      [allowAllTabs, allowManage, userId]
+    );
+  } else {
+    const newUsername = (emailPrefix || rawName.toLowerCase().replace(/\s+/g, '.')).slice(0, 30);
+    const hash = await bcrypt.hash(Math.random().toString(36), 10);
+    const ins = await db.run(
+      `INSERT INTO users (username, password_hash, name, is_readonly, allow_all_tabs, allow_edit_devices, allow_manage_users, allow_dashboard, is_active, criado_em)
+       VALUES (?, ?, ?, 0, ?, 1, ?, 1, 1, datetime('now'))`,
+      [newUsername, hash, rawName, allowAllTabs, allowManage]
+    );
+    userId = ins.lastID;
+  }
+
+  if (perms && perms.length > 0) {
+    if (existingUser) await db.run('DELETE FROM user_sector_permissions WHERE user_id = ?', [userId]);
+    for (const sp of perms) {
+      await db.run(
+        'INSERT OR IGNORE INTO user_sector_permissions (user_id, sector, can_view, can_configure) VALUES (?, ?, ?, ?)',
+        [userId, sp.sector, sp.canView ? 1 : 0, sp.canConfigure ? 1 : 0]
+      );
+    }
+  } else if (isManager) {
+    if (existingUser) await db.run('DELETE FROM user_sector_permissions WHERE user_id = ?', [userId]);
+    for (const sector of sectors) {
+      await db.run(
+        'INSERT OR IGNORE INTO user_sector_permissions (user_id, sector, can_view, can_configure) VALUES (?, ?, 1, 1)',
+        [userId, sector]
+      );
+    }
+  }
+  if (existingUser) await refreshUserSessions(userId);
+  return { userId, created: !existingUser };
 }
 
 app.post('/api/integrations/veritas/heartbeat', requireVeritasToken, async (req, res) => {

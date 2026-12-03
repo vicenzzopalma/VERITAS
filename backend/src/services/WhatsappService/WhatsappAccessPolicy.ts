@@ -4,6 +4,11 @@ import Whatsapp from "../../models/Whatsapp";
 export const MASTER_ADMIN_EMAIL = "vicenzzo.mastronikolis@realess.com.br";
 export const MASTER_ADMIN_PROFILE = "admin_master";
 export const OPERATIONAL_ADMIN_PROFILE = "admin_operational";
+// Perfil "Apenas visualização": só a tela dedicada do CRM, sem escrita em lugar nenhum.
+export const VIEWER_PROFILE = "viewer";
+
+export const isViewerProfile = (profile?: string): boolean =>
+  String(profile || "").trim().toLowerCase() === VIEWER_PROFILE;
 
 export const DEFAULT_OPERATIONAL_SECTORS = [
   "Junior",

@@ -54,11 +54,16 @@ const reducer = (state, action) => {
 	}
 };
 
-const useWhatsApps = () => {
+const useWhatsApps = ({ enabled = true } = {}) => {
 	const [whatsApps, dispatch] = useReducer(reducer, []);
 	const [loading, setLoading] = useState(true);
 
 	const fetchWhatsApps = useCallback(async () => {
+		if (!enabled) {
+			dispatch({ type: "RESET" });
+			setLoading(false);
+			return;
+		}
 		try {
 			const { data } = await api.get("/whatsapp/");
 			dispatch({ type: "LOAD_WHATSAPPS", payload: data });
@@ -67,7 +72,7 @@ const useWhatsApps = () => {
 			setLoading(false);
 			toastError(err);
 		}
-	}, []);
+	}, [enabled]);
 
 	useEffect(() => {
 		setLoading(true);
@@ -75,6 +80,7 @@ const useWhatsApps = () => {
 	}, [fetchWhatsApps]);
 
 	useEffect(() => {
+		if (!enabled) return undefined;
 		const socket = openSocket();
 
 		socket.on("whatsapp", data => {
@@ -98,10 +104,11 @@ const useWhatsApps = () => {
 		return () => {
 			socket.disconnect();
 		};
-	}, []);
+	}, [enabled]);
 
 	// Auto-sincronização ativa enquanto houver conexões conectando ou exibindo QR Code
 	useEffect(() => {
+		if (!enabled) return undefined;
 		const hasPendingConnection = whatsApps.some(w => w.status === "OPENING" || w.status === "qrcode");
 		if (!hasPendingConnection) return;
 
@@ -115,7 +122,7 @@ const useWhatsApps = () => {
 		}, 3000);
 
 		return () => clearInterval(interval);
-	}, [whatsApps]);
+	}, [whatsApps, enabled]);
 
 	return { whatsApps, loading, fetchWhatsApps };
 };

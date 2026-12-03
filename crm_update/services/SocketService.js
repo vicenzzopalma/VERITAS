@@ -548,6 +548,17 @@ class SocketService {
 
           console.log(`WebSocket recebeu do gestor ${currentUser}:`, message);
 
+          // Somente leitura (VISUALIZADOR / "Apenas visualização" do VERITAS):
+          // fora as consultas, nenhuma mensagem altera nada (inclui reordenar e enviar chat).
+          const readOnlyMessages = ['GET_CHAT_HISTORY', 'PING', 'HEARTBEAT'];
+          if (freshUser && freshUser.is_readonly === 1 && !readOnlyMessages.includes(message.type)) {
+            ws.send(JSON.stringify({
+              type: 'ERROR',
+              message: 'Você possui permissão apenas de visualização e não pode fazer alterações.'
+            }));
+            return;
+          }
+
           // Bloquear modificações de usuários readonly ou sem permissões de setor
           const physicalActions = [
             'ADD_DEVICE', 'UPDATE_DEVICE', 'DELETE_DEVICE', 

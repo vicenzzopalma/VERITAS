@@ -4,7 +4,8 @@ import { Route as RouterRoute, Redirect, matchPath, useLocation } from "react-ro
 import { AuthContext } from "../context/Auth/AuthContext";
 import BackdropLoading from "../components/BackdropLoading";
 
-// Tela inicial de cada perfil: operador vai para o Atendimento; todo o resto, para o CRM.
+// Tela inicial de cada perfil: operador vai para o Atendimento; todo o resto
+// (inclusive "Apenas visualização"), para o CRM.
 const homePath = user => (user?.profile === "operator" ? "/live" : "/whatsapp-control");
 
 const Route = ({ component: Component, isPrivate = false, ...rest }) => {
@@ -51,6 +52,11 @@ const Route = ({ component: Component, isPrivate = false, ...rest }) => {
     return (
       <Redirect to={{ pathname: "/live" }} />
     );
+  }
+
+  // "Apenas visualização" (viewer): só a tela dedicada do CRM.
+  if (isAuth && user?.profile === "viewer" && rest.path !== "/whatsapp-control") {
+    return <Redirect to={{ pathname: "/whatsapp-control" }} />;
   }
 
   // Bloqueio rigoroso de rota para usuários originários do Whatsapp Control

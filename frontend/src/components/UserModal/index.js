@@ -332,14 +332,25 @@ const UserModal = ({ open, onClose, userId }) => {
 			});
 		}
 
-		const userData = {
-			...values,
-			canAccessConnections: isManager ? true : Boolean(values.canAccessConnections),
-			connectionSectors,
-			sectorPermissions: finalSectorPermissions,
-			whatsappId: whatsappId || null,
-			queueIds: selectedQueueIds
-		};
+		// "Apenas visualização": só a tela do CRM; sem conexão, fila, setor ou Conexões.
+		const isViewer = values.profile === "viewer";
+		const userData = isViewer
+			? {
+				...values,
+				canAccessConnections: false,
+				connectionSectors: [],
+				sectorPermissions: [],
+				whatsappId: null,
+				queueIds: []
+			}
+			: {
+				...values,
+				canAccessConnections: isManager ? true : Boolean(values.canAccessConnections),
+				connectionSectors,
+				sectorPermissions: finalSectorPermissions,
+				whatsappId: whatsappId || null,
+				queueIds: selectedQueueIds
+			};
 
 		try {
 			if (userId) {
@@ -483,7 +494,8 @@ const UserModal = ({ open, onClose, userId }) => {
 																<MenuItem key="user" value="user">User</MenuItem>,
 																<MenuItem key="operator" value="operator">Operador WhatsApp (Tela Dedicada)</MenuItem>,
 																<MenuItem key="whatsapp_control" value="whatsapp_control">Gestor WhatsApp Control (Baixo)</MenuItem>,
-																<MenuItem key="whatsapp_control_high" value="whatsapp_control_high">Gestor WhatsApp Control (Alto)</MenuItem>
+																<MenuItem key="whatsapp_control_high" value="whatsapp_control_high">Gestor WhatsApp Control (Alto)</MenuItem>,
+																<MenuItem key="viewer" value="viewer">Apenas visualização (só o CRM, sem alterar)</MenuItem>
 															]
 														)}
 													</Field>
@@ -542,7 +554,12 @@ const UserModal = ({ open, onClose, userId }) => {
 										/>
 									)}
 								/>
-								{values.profile !== "admin" && values.profile !== "admin_master" && values.profile !== "admin_operational" && (
+								{values.profile === "viewer" && (
+									<FormHelperText className={classes.managerHelp}>
+										Apenas visualização: entra direto na tela do CRM, sem acesso a Conexões nem a outras telas, e não consegue alterar nada. Não precisa de setor nem de conexão.
+									</FormHelperText>
+								)}
+								{values.profile !== "admin" && values.profile !== "admin_master" && values.profile !== "admin_operational" && values.profile !== "viewer" && (
 									<Can
 										role={loggedInUser.profile}
 										perform="user-modal:editProfile"
@@ -629,7 +646,7 @@ const UserModal = ({ open, onClose, userId }) => {
 								)}
 
 								{/* Matriz de Permissões por Setor para Master configurando permissões do usuário */}
-								{isMaster && String(values.email || "").toLowerCase().trim() !== "vicenzzo.mastronikolis@realess.com.br" && (
+								{isMaster && values.profile !== "viewer" && String(values.email || "").toLowerCase().trim() !== "vicenzzo.mastronikolis@realess.com.br" && (
 									<div className={classes.permBox}>
 										<div className={classes.permHead}>
 											<div>

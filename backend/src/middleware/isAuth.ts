@@ -9,8 +9,10 @@ import {
   MASTER_ADMIN_EMAIL,
   MASTER_ADMIN_PROFILE,
   OPERATIONAL_ADMIN_PROFILE,
-  normalizeConnectionSectors
+  normalizeConnectionSectors,
+  isViewerProfile
 } from "../services/WhatsappService/WhatsappAccessPolicy";
+import { isViewerAllowedRequest } from "../helpers/viewerAccess";
 
 interface TokenPayload {
   id: string;
@@ -83,6 +85,11 @@ const isAuth = async (req: Request, res: Response, next: NextFunction): Promise<
       "Invalid token. We'll try to assign a new one on next request",
       403
     );
+  }
+
+  // Perfil "Apenas visualização": bloqueia toda a API (só o logout passa).
+  if (isViewerProfile(req.user?.profile) && !isViewerAllowedRequest(req.method, req.originalUrl)) {
+    throw new AppError("ERR_NO_PERMISSION", 403);
   }
 
   return next();
