@@ -335,7 +335,16 @@ const WhatsAppModal = ({ open, onClose, whatsAppId }) => {
 	}, [whatsAppId]);
 
 	const allKnownSectors = React.useMemo(() => {
-		return Array.from(new Set([...(dynamicSectors || []), ...OFFICIAL_SECTORS]));
+		// Dedup por nome normalizado (sem acento/caixa): o banco tem "Jurídico" e a lista fixa "Juridico".
+		// Prevalece o nome vindo do banco, que é o valor gravado nas conexões.
+		const normalize = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+		const seen = new Set();
+		return [...(dynamicSectors || []), ...OFFICIAL_SECTORS].filter(s => {
+			const key = normalize(s);
+			if (!key || seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		});
 	}, [dynamicSectors]);
 
 	const availableSectors = React.useMemo(() => {
