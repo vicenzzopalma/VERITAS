@@ -122,14 +122,18 @@ app.use((req, res, next) => {
 const VERITAS_VIEWER_ROLE = 'VERITAS_VIEWER';
 
 async function applyVeritasViewer(db, user, email) {
+  // Sem setor definido, a visualização enxerga todos os setores (só leitura).
+  const sectorRow = await db.get('SELECT COUNT(*) AS c FROM user_sector_permissions WHERE user_id = ? AND can_view = 1', [user.id]);
+  const allowAllTabs = sectorRow && sectorRow.c > 0 ? (user.allow_all_tabs ? 1 : 0) : 1;
   const changed = user.is_readonly !== 1 || user.allow_edit_devices !== 0 || user.allow_manage_users !== 0 ||
-    user.allow_dashboard !== 0 || user.role !== VERITAS_VIEWER_ROLE || (email && user.email !== email);
+    user.allow_dashboard !== 0 || user.role !== VERITAS_VIEWER_ROLE || (email && user.email !== email) ||
+    (user.allow_all_tabs ? 1 : 0) !== allowAllTabs;
   if (!changed) return;
   await db.run(
-    "UPDATE users SET email = COALESCE(?, email), role = ?, is_readonly = 1, allow_edit_devices = 0, allow_manage_users = 0, allow_dashboard = 0, atualizado_em = datetime('now') WHERE id = ?",
-    [email || null, VERITAS_VIEWER_ROLE, user.id]
+    "UPDATE users SET email = COALESCE(?, email), role = ?, is_readonly = 1, allow_edit_devices = 0, allow_manage_users = 0, allow_dashboard = 0, allow_all_tabs = ?, atualizado_em = datetime('now') WHERE id = ?",
+    [email || null, VERITAS_VIEWER_ROLE, allowAllTabs, user.id]
   );
-  Object.assign(user, { role: VERITAS_VIEWER_ROLE, is_readonly: 1, allow_edit_devices: 0, allow_manage_users: 0, allow_dashboard: 0 });
+  Object.assign(user, { role: VERITAS_VIEWER_ROLE, is_readonly: 1, allow_edit_devices: 0, allow_manage_users: 0, allow_dashboard: 0, allow_all_tabs: allowAllTabs });
   if (email) user.email = email;
   await refreshUserSessions(user.id);
 }
@@ -272,7 +276,7 @@ async function resolveUserFromSsoToken(ssoToken) {
         `INSERT INTO users (username, email, role, password_hash, name, is_readonly, allow_all_tabs, allow_edit_devices, allow_manage_users, allow_dashboard, is_active, criado_em)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, datetime('now'))`,
         isVeritasViewer
-          ? [newUsername, email, VERITAS_VIEWER_ROLE, defaultPasswordHash, newName, 1, 0, 0, 0]
+          ? [newUsername, email, VERITAS_VIEWER_ROLE, defaultPasswordHash, newName, 1, 1, 0, 0]
           : [newUsername, email, isMasterAdmin ? 'MASTER' : (isAdmin ? 'MANAGER' : 'MANAGER'), defaultPasswordHash, newName, 0, allowAllTabs, 1, isAdmin ? 1 : 0]
       );
       targetUser = await db.get('SELECT * FROM users WHERE id = ?', [insertRes.lastID]);
@@ -938,7 +942,7 @@ async function syncUserFromVeritas({ email: rawEmail, name, profile: rawProfile,
       const hash = await bcrypt.hash(Math.random().toString(36), 10);
       const ins = await db.run(
         `INSERT INTO users (username, email, role, password_hash, name, is_readonly, allow_all_tabs, allow_edit_devices, allow_manage_users, allow_dashboard, is_active, criado_em)
-         VALUES (?, ?, ?, ?, ?, 1, 0, 0, 0, 0, 1, datetime('now'))`,
+         VALUES (?, ?, ?, ?, ?, 1, 1, 0, 0, 0, 1, datetime('now'))`,
         [username, email, VERITAS_VIEWER_ROLE, hash, rawName || username]
       );
       return { userId: ins.lastID, created: true, viewer: true };
