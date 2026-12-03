@@ -1,5 +1,5 @@
 import React, { useContext } from "react";
-import { Route as RouterRoute, Redirect } from "react-router-dom";
+import { Route as RouterRoute, Redirect, matchPath, useLocation } from "react-router-dom";
 
 import { AuthContext } from "../context/Auth/AuthContext";
 import BackdropLoading from "../components/BackdropLoading";
@@ -9,6 +9,21 @@ const homePath = user => (user?.profile === "operator" ? "/live" : "/whatsapp-co
 
 const Route = ({ component: Component, isPrivate = false, ...rest }) => {
   const { isAuth, loading, user } = useContext(AuthContext);
+  const location = useLocation();
+
+  // As rotas privadas ficam dentro do LoggedInLayout, fora de um <Switch>:
+  // todas são renderizadas em qualquer URL. Sem esta checagem, as regras
+  // abaixo (ex.: "/" manda para o CRM) disparavam o Redirect mesmo quando a
+  // URL era outra, e todo F5 em /users, /connections, /audit ou /tickets
+  // terminava em /whatsapp-control.
+  const matched = matchPath(location.pathname, {
+    path: rest.path,
+    exact: rest.exact,
+    strict: rest.strict
+  });
+  if (!matched) {
+    return null;
+  }
 
   if (loading) {
     return <BackdropLoading />;
