@@ -194,6 +194,7 @@ const UserModal = ({ open, onClose, userId }) => {
 	const [user, setUser] = useState(initialState);
 	const [selectedQueueIds, setSelectedQueueIds] = useState([]);
 	const [showPassword, setShowPassword] = useState(false);
+	const [formError, setFormError] = useState("");
 	const [whatsappId, setWhatsappId] = useState(false);
 	const [availableSectors, setAvailableSectors] = useState(
 		DEFAULT_CONNECTION_SECTORS.map(name => ({ name, minimumProfile: "admin_operational" }))
@@ -258,6 +259,14 @@ const UserModal = ({ open, onClose, userId }) => {
 	const handleClose = () => {
 		onClose();
 		setUser(initialState);
+		setFormError("");
+	};
+
+	// Validações que impedem o envio aparecem dentro do modal (além do toast),
+	// para o usuário nunca ficar sem saber por que nada aconteceu.
+	const blockSave = message => {
+		setFormError(message);
+		toast.error(message);
 	};
 
 	const handleCreateNewSector = async () => {
@@ -274,8 +283,14 @@ const UserModal = ({ open, onClose, userId }) => {
 	};
 
 	const handleSaveUser = async values => {
+		setFormError("");
+		if (!userId && String(values.password || "").length < 5) {
+			blockSave("Informe uma senha com pelo menos 5 caracteres.");
+			return;
+		}
+
 		if (values.profile === "operator" && !whatsappId) {
-			toast.error("Selecione a conexão do WhatsApp para o Operador.");
+			blockSave("Selecione a conexão do WhatsApp para o Operador.");
 			return;
 		}
 
@@ -293,7 +308,7 @@ const UserModal = ({ open, onClose, userId }) => {
 		}
 
 		if (isManager && connectionSectors.length === 0) {
-			toast.error("Selecione pelo menos um setor de responsabilidade para o Gestor.");
+			blockSave("Selecione pelo menos um setor em \"Setor(es) sob responsabilidade\" para o Gestor.");
 			return;
 		}
 
@@ -335,6 +350,12 @@ const UserModal = ({ open, onClose, userId }) => {
 			toast.success(i18n.t("userModal.success"));
 			handleClose();
 		} catch (err) {
+			const errorMsg = err?.response?.data?.message || err?.response?.data?.error;
+			setFormError(
+				errorMsg && i18n.exists(`backendErrors.${errorMsg}`)
+					? i18n.t(`backendErrors.${errorMsg}`)
+					: String(errorMsg || err?.message || "Não foi possível salvar o usuário.")
+			);
 			toastError(err);
 		}
 	};
@@ -759,6 +780,11 @@ const UserModal = ({ open, onClose, userId }) => {
 										</FormControl>
 									)}
 								/>
+								{formError && (
+									<Typography role="alert" color="error" style={{ fontWeight: 600, fontSize: "0.88rem" }}>
+										{formError}
+									</Typography>
+								)}
 							</DialogContent>
 							<DialogActions>
 								<Button

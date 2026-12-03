@@ -217,15 +217,12 @@ select,
   scroll-behavior: auto;
 }
 
-/* Proteção explícita para react-toastify */
-.Toastify,
-.Toastify *,
-.Toastify *::before,
-.Toastify *::after {
-  animation-duration: revert !important;
-  transition-duration: revert !important;
-}
-
+/*
+ * react-toastify: NÃO sobrescrever animation-duration/transition-duration aqui.
+ * "revert" volta ao valor do navegador (0s): a barra de progresso termina na
+ * hora e o toast fecha no mesmo instante, ou seja, nenhuma mensagem aparece.
+ * A exclusão do modo de baixo desempenho acima já protege os toasts.
+ */
 .Toastify__toast-container {
   z-index: 999999 !important;
 }
@@ -235,10 +232,6 @@ select,
   font-weight: 600 !important;
   border-radius: 12px !important;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4) !important;
-}
-
-.Toastify__progress-bar--animated {
-  animation-duration: inherit !important;
 }
 
 .veritas-low-performance .MuiPaper-root {
