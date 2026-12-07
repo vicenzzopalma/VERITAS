@@ -6,6 +6,7 @@ import Ticket from "../../models/Ticket";
 import Contact from "../../models/Contact";
 import Whatsapp from "../../models/Whatsapp";
 import uploadConfig from "../../config/upload";
+import { notHiddenMessageId } from "../../helpers/hiddenMessages";
 
 interface Request {
   whatsappId?: string | number;
@@ -268,6 +269,9 @@ const ExportAuditService = async ({
     }
   }
 
+  // Mensagens escondidas por pedido do dono não entram no laudo
+  whereConditions.id = notHiddenMessageId();
+
   const messages = await Message.findAll({
     where: whereConditions,
     include: [
@@ -295,6 +299,8 @@ const ExportAuditService = async ({
       {
         model: Message,
         as: "quotedMsg",
+        where: { id: notHiddenMessageId() },
+        required: false,
         include: [
           {
             model: Contact,

@@ -15,6 +15,7 @@ import LidMapping from "../models/LidMapping";
 import Sector from "../models/Sector";
 import UserSectorPermission from "../models/UserSectorPermission";
 import AuditSendLog from "../models/AuditSendLog";
+import HiddenMessage from "../models/HiddenMessage";
 
 // eslint-disable-next-line
 const dbConfig = require("../config/database");
@@ -37,7 +38,8 @@ const models = [
   LidMapping,
   Sector,
   UserSectorPermission,
-  AuditSendLog
+  AuditSendLog,
+  HiddenMessage
 ];
 
 sequelize.addModels(models);

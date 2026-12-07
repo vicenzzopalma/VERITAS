@@ -2,6 +2,7 @@ import AppError from "../../errors/AppError";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import ShowTicketService from "../TicketServices/ShowTicketService";
+import { notHiddenMessageId } from "../../helpers/hiddenMessages";
 
 interface Request {
   ticketId: string;
@@ -32,13 +33,15 @@ const ListMessagesService = async ({
   const offset = limit * (+pageNumber - 1);
 
   const { count, rows: messages } = await Message.findAndCountAll({
-    where: { ticketId },
+    where: { ticketId, id: notHiddenMessageId() },
     limit,
     include: [
       "contact",
       {
         model: Message,
         as: "quotedMsg",
+        where: { id: notHiddenMessageId() },
+        required: false,
         include: ["contact"]
       }
     ],

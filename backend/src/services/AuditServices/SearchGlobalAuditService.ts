@@ -5,6 +5,7 @@ import Contact from "../../models/Contact";
 import Whatsapp from "../../models/Whatsapp";
 import Message from "../../models/Message";
 import { getPhoneSearchVariants } from "../../helpers/phoneSearchHelper";
+import { notHiddenMessageId, notHiddenMessageSql } from "../../helpers/hiddenMessages";
 import {
   foldedContainsAll,
   getSearchTerms,
@@ -85,6 +86,7 @@ const getMessageStats = async (
   const [rows]: any = await sequelize.query(
     `SELECT ticketId, COUNT(*) AS total, SUM(CASE WHEN isDeleted = 1 THEN 1 ELSE 0 END) AS deleted
        FROM Messages WHERE ticketId IN (${ticketIds.map(Number).join(",")})
+         AND ${notHiddenMessageSql("id")}
        GROUP BY ticketId`
   );
   for (const row of rows || []) {
@@ -214,7 +216,7 @@ const searchMessages = async (
 
   const messages = await Message.findAll({
     // Mensagem precisa conter TODAS as palavras, sem ligar para acento/caixa
-    where: foldedContainsAll("`Message`.`body`", terms),
+    where: { ...foldedContainsAll("`Message`.`body`", terms), id: notHiddenMessageId() },
     attributes: ["id", "ticketId", "body", "fromMe", "isDeleted", "createdAt"],
     include: [
       {

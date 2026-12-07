@@ -11,6 +11,7 @@ import Whatsapp from "../../models/Whatsapp";
 import { getPhoneSearchVariants } from "../../helpers/phoneSearchHelper";
 import { getLegacySearchTerms as getSearchTerms } from "../../helpers/searchTermHelper";
 import { getOperationalTicketSectorFilter } from "./TicketAccessPolicy";
+import { notHiddenMessageId } from "../../helpers/hiddenMessages";
 
 interface Request {
   searchParam?: string;
@@ -112,7 +113,8 @@ const ListTicketsService = async ({
           as: "messages",
           attributes: ["id", "body"],
           where: {
-            [Op.or]: messageLikeConditions
+            [Op.or]: messageLikeConditions,
+            id: notHiddenMessageId()
           },
           required: false,
           duplicating: false

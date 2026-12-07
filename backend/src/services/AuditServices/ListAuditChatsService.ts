@@ -1,10 +1,11 @@
-import { Op } from "sequelize";
+import { Op, literal } from "sequelize";
 import sequelize from "../../database";
 import Ticket from "../../models/Ticket";
 import Contact from "../../models/Contact";
 import Message from "../../models/Message";
 import { getPhoneSearchVariants } from "../../helpers/phoneSearchHelper";
 import { foldedContainsAll, getSearchTerms } from "../../helpers/searchTermHelper";
+import { notHiddenMessageSql } from "../../helpers/hiddenMessages";
 
 interface Request {
   whatsappId: number | string;
@@ -46,7 +47,7 @@ const ListAuditChatsService = async ({
   let ticketWhere: any = {
     whatsappId: Number(whatsappId),
     id: {
-      [Op.in]: sequelize.literal(`(SELECT MAX(id) FROM Tickets WHERE whatsappId = ${Number(whatsappId)} GROUP BY contactId)`)
+      [Op.in]: literal(`(SELECT MAX(id) FROM Tickets WHERE whatsappId = ${Number(whatsappId)} GROUP BY contactId)`)
     }
   };
 
@@ -98,6 +99,7 @@ const ListAuditChatsService = async ({
         sum(case when isDeleted = 1 then 1 else 0 end) as deletedMessages
       FROM Messages
       WHERE ticketId IN (${ticketIds.join(",")})
+        AND ${notHiddenMessageSql("id")}
       GROUP BY ticketId;
     `);
 

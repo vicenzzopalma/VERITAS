@@ -3,6 +3,7 @@ import Contact from "../../models/Contact";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import Whatsapp from "../../models/Whatsapp";
+import { isMessageHidden } from "../../helpers/hiddenMessages";
 
 interface MessageData {
   id: string;
@@ -75,6 +76,12 @@ const CreateMessageService = async ({
 
   if (!message) {
     throw new Error("ERR_CREATING_MESSAGE");
+  }
+
+  // Mensagem escondida que volte a ser gravada (reprocessamento) não vai para as telas abertas.
+  // Só mensagem que já existia pode estar escondida.
+  if (existingMessage && (await isMessageHidden(message.id))) {
+    return message;
   }
 
   const io = getIO();

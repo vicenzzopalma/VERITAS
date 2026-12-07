@@ -4,6 +4,7 @@ import Ticket from "../../models/Ticket";
 import Contact from "../../models/Contact";
 import Whatsapp from "../../models/Whatsapp";
 import { foldedContainsAll, getSearchTerms } from "../../helpers/searchTermHelper";
+import { notHiddenMessageId } from "../../helpers/hiddenMessages";
 import {
   getWhatsappAccessWhere,
   WhatsappAccessUser
@@ -165,6 +166,9 @@ const ListAuditMessagesService = async ({
     }
   }
 
+  // Mensagens escondidas por pedido do dono não aparecem (nem nas contagens)
+  whereConditions.id = notHiddenMessageId();
+
   const { count, rows: messages } = await Message.findAndCountAll({
     where: whereConditions,
     include: [
@@ -192,6 +196,8 @@ const ListAuditMessagesService = async ({
       {
         model: Message,
         as: "quotedMsg",
+        where: { id: notHiddenMessageId() },
+        required: false,
         include: [
           {
             model: Contact,

@@ -4,6 +4,7 @@ import Message from "../../models/Message";
 import { Op } from "sequelize";
 import sequelize from "../../database";
 import { getSessionStatus } from "../../providers/WhatsApp/Implementations/whaileys";
+import { notHiddenMessageSql } from "../../helpers/hiddenMessages";
 import {
   getWhatsappAccessWhere,
   WhatsappAccessUser
@@ -53,7 +54,7 @@ const ListAuditDevicesService = async ({ user }: Request = {}): Promise<AuditDev
       sum(case when m.mediaUrl IS NOT NULL then 1 else 0 end) as mediaMessages,
       max(m.createdAt) as lastActivity
     FROM Tickets t
-    LEFT JOIN Messages m ON m.ticketId = t.id
+    LEFT JOIN Messages m ON m.ticketId = t.id AND ${notHiddenMessageSql("m.id")}
     WHERE t.whatsappId IN (${allowedIds.join(",")})
     GROUP BY t.whatsappId;
   `);
