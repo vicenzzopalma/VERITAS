@@ -56,4 +56,6 @@ Gestão de celulares_backup/
 readmedev.md
 image.png
 iniciar_webcam_celular.bat
-webcam_autorotate.py
+webcam_autorotate.py
+# Lista viva do setor AUTOMAÇÃO da Auditoria (gerada na VPS por /opt/pafixa/automacao_veritas.py)
+frontend/public/automacao-ia.json

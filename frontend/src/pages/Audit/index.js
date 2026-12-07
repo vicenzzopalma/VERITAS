@@ -70,6 +70,14 @@ import api from "../../services/api";
 import openSocket from "../../services/socket-io";
 import { toast } from "react-toastify";
 import { sortSectors } from "../../helpers/sectorOrder";
+import {
+  AUTOMATION_SECTOR,
+  AUTOMATION_COLOR,
+  AUTOMATION_REFRESH_MS,
+  deviceInSector,
+  isAutomationDevice,
+  fetchAutomationIds,
+} from "../../helpers/automationSector";
 import toastError from "../../errors/toastError";
 import ExportAuditModal from "../../components/ExportAuditModal";
 import MediaViewerModal from "../../components/MediaViewerModal";
@@ -1180,6 +1188,8 @@ const Audit = () => {
 
   const setSelectedSector = useCallback((sector) => {
     setSelectedSectorState(sector);
+    // AUTOMAÇÃO é visão só da Auditoria: não vai para a chave compartilhada com Conexões e CRM
+    if (sector === AUTOMATION_SECTOR) return;
     try {
       localStorage.setItem("veritas:selectedSector", sector);
     } catch (e) {}
@@ -1187,6 +1197,7 @@ const Audit = () => {
 
   useEffect(() => {
     const syncSavedSector = () => {
+      if (selectedSector === AUTOMATION_SECTOR) return;
       try {
         const saved = localStorage.getItem("veritas:selectedSector");
         if (saved && saved !== selectedSector) {
@@ -1203,6 +1214,25 @@ const Audit = () => {
       window.removeEventListener("storage", syncSavedSector);
     };
   }, [allowedSectors, selectedSector]);
+
+  // Setor AUTOMAÇÃO: ids das conexões que o robô atende agora (lista viva da VPS, relida a cada minuto)
+  const [automationIds, setAutomationIds] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      fetchAutomationIds().then((ids) => {
+        if (alive && ids) setAutomationIds(ids);
+      });
+    };
+    load();
+    const timer = setInterval(load, AUTOMATION_REFRESH_MS);
+    window.addEventListener("focus", load);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", load);
+    };
+  }, []);
 
   const [dynamicSectors, setDynamicSectors] = useState([]);
   useEffect(() => {
@@ -1239,8 +1269,9 @@ const Audit = () => {
       const sec = d.sector || "Junior";
       counts[sec] = (counts[sec] || 0) + 1;
     });
+    counts[AUTOMATION_SECTOR] = visibleDevices.filter((d) => isAutomationDevice(d, automationIds)).length;
     return counts;
-  }, [devices, allowedSectors, sectorsList]);
+  }, [devices, allowedSectors, sectorsList, automationIds]);
 
   const handleSelectDevice = (device) => {
     if (!device) return;
@@ -1343,14 +1374,14 @@ const Audit = () => {
       if (allowedSectors && !allowedSectors.includes(devSector)) {
         return false;
       }
-      if (selectedSector !== "TODOS" && devSector !== selectedSector) {
+      if (!deviceInSector(device, selectedSector, automationIds)) {
         return false;
       }
       // A busca global NÃO filtra mais a fita de aparelhos: antes, digitar o nome
       // de um contato escondia todos os celulares e a busca parecia não achar nada.
       return true;
     });
-  }, [devices, allowedSectors, selectedSector]);
+  }, [devices, allowedSectors, selectedSector, automationIds]);
 
   // Aparelhos cujo nome bate com a busca (atalho no topo do popup, modo Contato)
   const matchedDevicesForSearch = useMemo(() => {
@@ -1502,8 +1533,7 @@ const Audit = () => {
     };
 
     // Se o aparelho é de outro setor, solta o filtro de setor para ele não ser trocado
-    const targetSector = targetDevice.sector || "Junior";
-    if (selectedSector !== "TODOS" && selectedSector !== targetSector) {
+    if (!deviceInSector(targetDevice, selectedSector, automationIds)) {
       setSelectedSector("TODOS");
     }
 
@@ -2058,7 +2088,7 @@ const Audit = () => {
                         onClick={() => {
                           setGlobalPopperOpen(false);
                           setGlobalSearchInput("");
-                          if (selectedSector !== "TODOS" && selectedSector !== (d.sector || "Junior")) {
+                          if (!deviceInSector(d, selectedSector, automationIds)) {
                             setSelectedSector("TODOS");
                           }
                           handleSelectDevice(d);
@@ -2271,6 +2301,24 @@ const Audit = () => {
                 </ButtonBase>
               );
             })}
+            {(() => {
+              // Visão a mais: os números do robô continuam nos setores deles
+              const isSelected = selectedSector === AUTOMATION_SECTOR;
+              return (
+                <ButtonBase
+                  className={classes.sectorChip}
+                  style={sectorChipStyle(AUTOMATION_COLOR, isSelected)}
+                  onClick={() => setSelectedSector(AUTOMATION_SECTOR)}
+                  aria-pressed={isSelected}
+                  title="Números que o robô atende agora. É só uma visão: cada número continua no setor dele."
+                >
+                  {AUTOMATION_SECTOR}
+                  <span className={classes.sectorCount} style={sectorCountStyle(AUTOMATION_COLOR, isSelected)}>
+                    {sectorCounts[AUTOMATION_SECTOR] || 0}
+                  </span>
+                </ButtonBase>
+              );
+            })()}
           </div>
 
           <div className={classes.topActions}>
