@@ -33,7 +33,9 @@ export const deviceInSector = (device, sector, ids) => {
 export const fetchAutomationIds = async (fetchFn) => {
   try {
     const doFetch = fetchFn || window.fetch.bind(window);
-    const res = await doFetch(AUTOMATION_URL, { cache: "no-store", credentials: "omit" });
+    // O servidor manda max-age de 1 dia nos .json: o "?t=" (um por minuto) e o no-store furam qualquer cache no caminho.
+    const url = `${AUTOMATION_URL}?t=${Math.floor(Date.now() / AUTOMATION_REFRESH_MS)}`;
+    const res = await doFetch(url, { cache: "no-store", credentials: "omit" });
     if (!res || !res.ok) return null;
     return parseAutomationIds(await res.json());
   } catch (e) {

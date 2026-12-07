@@ -56,7 +56,7 @@ test("busca: ok devolve a lista, sem Authorization e sem cache", async () => {
     return { ok: true, json: async () => ({ conexoes: [2, 11] }) };
   });
   assert.deepEqual([...ids], [2, 11]);
-  assert.equal(visto.url, "/automacao-ia.json");
+  assert.match(visto.url, /^\/automacao-ia\.json\?t=\d+$/);
   assert.equal(visto.opts.cache, "no-store");
   assert.equal(visto.opts.headers, undefined);
 });
