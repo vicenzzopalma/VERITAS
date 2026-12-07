@@ -2282,6 +2282,24 @@ const Audit = () => {
                 </ButtonBase>
               );
             })()}
+            {(() => {
+              // Visão a mais, logo depois de Todos para não ficar escondida na rolagem: os números continuam nos setores deles
+              const isSelected = selectedSector === AUTOMATION_SECTOR;
+              return (
+                <ButtonBase
+                  className={classes.sectorChip}
+                  style={sectorChipStyle(AUTOMATION_COLOR, isSelected)}
+                  onClick={() => setSelectedSector(AUTOMATION_SECTOR)}
+                  aria-pressed={isSelected}
+                  title="Números que o robô atende agora. É só uma visão: cada número continua no setor dele."
+                >
+                  {AUTOMATION_SECTOR}
+                  <span className={classes.sectorCount} style={sectorCountStyle(AUTOMATION_COLOR, isSelected)}>
+                    {sectorCounts[AUTOMATION_SECTOR] || 0}
+                  </span>
+                </ButtonBase>
+              );
+            })()}
             {sectorsList.map((sector) => {
               const count = sectorCounts[sector] || 0;
               const isSelected = selectedSector === sector;
@@ -2301,24 +2319,6 @@ const Audit = () => {
                 </ButtonBase>
               );
             })}
-            {(() => {
-              // Visão a mais: os números do robô continuam nos setores deles
-              const isSelected = selectedSector === AUTOMATION_SECTOR;
-              return (
-                <ButtonBase
-                  className={classes.sectorChip}
-                  style={sectorChipStyle(AUTOMATION_COLOR, isSelected)}
-                  onClick={() => setSelectedSector(AUTOMATION_SECTOR)}
-                  aria-pressed={isSelected}
-                  title="Números que o robô atende agora. É só uma visão: cada número continua no setor dele."
-                >
-                  {AUTOMATION_SECTOR}
-                  <span className={classes.sectorCount} style={sectorCountStyle(AUTOMATION_COLOR, isSelected)}>
-                    {sectorCounts[AUTOMATION_SECTOR] || 0}
-                  </span>
-                </ButtonBase>
-              );
-            })()}
           </div>
 
           <div className={classes.topActions}>
