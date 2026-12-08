@@ -12,6 +12,12 @@ sharedConversationRoutes.get(
   SharedConversationController.showPage
 );
 sharedConversationRoutes.get(
+  "/compartilhado/:token/conversa.zip",
+  sharedLinkLimiter,
+  SharedConversationController.publicHeaders,
+  SharedConversationController.downloadZip
+);
+sharedConversationRoutes.get(
   "/compartilhado/:token/midia/:messageId",
   sharedLinkLimiter,
   SharedConversationController.publicHeaders,

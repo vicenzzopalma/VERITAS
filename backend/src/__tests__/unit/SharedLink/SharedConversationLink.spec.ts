@@ -21,7 +21,8 @@ jest.mock("../../../config/upload", () => ({
 }));
 // express-rate-limit 7 usa "node:buffer", que o jest 26 não resolve
 jest.mock("../../../middleware/rateLimiter", () => ({
-  sharedLinkLimiter: (_req: any, _res: any, next: any) => next()
+  sharedLinkLimiter: (_req: any, _res: any, next: any) => next(),
+  getClientIp: () => "127.0.0.1"
 }));
 jest.mock("../../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }

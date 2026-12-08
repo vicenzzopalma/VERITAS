@@ -10,6 +10,13 @@ import {
   renderGonePage,
   renderSharedConversation
 } from "../services/SharedLinkServices/renderSharedConversation";
+import {
+  writeConversationZip,
+  zipFileNameFor
+} from "../services/SharedLinkServices/SharedConversationZip";
+import { logAccess } from "../services/SharedLinkServices/SharedLinkAdminService";
+import { getClientIp } from "../middleware/rateLimiter";
+import { logger } from "../utils/logger";
 
 // Cabeçalhos de toda resposta pública: sem indexação, sem cache compartilhado,
 // sem vazar a URL com token por Referer.
@@ -36,11 +43,13 @@ export const showPage = async (req: Request, res: Response): Promise<Response | 
     throw err;
   }
   await registerAccess(link);
+  await logAccess(link.id, "page", getClientIp(req), String(req.headers["user-agent"] || ""));
   const conv = await loadSharedConversation(link);
   const base = `/compartilhado/${encodeURIComponent(token)}`;
   const html = renderSharedConversation(conv, {
     mediaUrl: (id, download) =>
-      `${base}/midia/${encodeURIComponent(id)}${download ? "?download=1" : ""}`
+      `${base}/midia/${encodeURIComponent(id)}${download ? "?download=1" : ""}`,
+    zipUrl: `${base}/conversa.zip`
   });
   return res.status(200).type("html").send(html);
 };
@@ -62,4 +71,37 @@ export const showMedia = async (req: Request, res: Response): Promise<Response |
     return res.download(media.filePath, media.fileName, { dotfiles: "allow" });
   }
   return res.sendFile(media.filePath, { dotfiles: "allow" });
+};
+
+// "Baixar tudo (.zip)": conversa.html offline + midia/. Mesma validação de
+// token da página (revogado/expirado: 410). Conta como acesso.
+export const downloadZip = async (req: Request, res: Response): Promise<Response | void> => {
+  const { token } = req.params;
+  let link;
+  try {
+    link = await resolveSharedLink(token);
+  } catch (err) {
+    const st = statusOf(err);
+    if (st) return res.status(st).type("html").send(renderGonePage(st));
+    throw err;
+  }
+  await registerAccess(link);
+  await logAccess(link.id, "zip", getClientIp(req), String(req.headers["user-agent"] || ""));
+  const conv = await loadSharedConversation(link);
+  res.status(200);
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${zipFileNameFor(conv)}"`
+  );
+  try {
+    await writeConversationZip(link, res, conv);
+    res.end();
+  } catch (err) {
+    // sem token nem conteúdo no log
+    logger.warn({ linkId: link.id, err: String((err as any)?.message || err) }, "shared-link zip falhou");
+    if (!res.headersSent) return res.status(500).end();
+    res.destroy();
+  }
+  return undefined;
 };

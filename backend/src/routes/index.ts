@@ -18,10 +18,12 @@ import auditRoutes from "./auditRoutes";
 import dashboardRoutes from "./dashboardRoutes";
 import sectorRoutes from "./sectorRoutes";
 import sharedConversationRoutes from "./sharedConversationRoutes";
+import sharedLinkAdminRoutes from "./sharedLinkAdminRoutes";
 
 const routes = Router();
 
 routes.use(sharedConversationRoutes);
+routes.use(sharedLinkAdminRoutes);
 
 routes.use(auditRoutes);
 routes.use(dashboardRoutes);

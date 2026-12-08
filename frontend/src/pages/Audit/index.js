@@ -83,6 +83,8 @@ import ExportAuditModal from "../../components/ExportAuditModal";
 import MediaViewerModal from "../../components/MediaViewerModal";
 import AuditComposer, { useAuditSendStatus, AuditComposerBlocked } from "../../components/AuditComposer";
 import ReplyIcon from "@material-ui/icons/Reply";
+import LinkIcon from "@material-ui/icons/Link";
+import ShareConversationModal, { canShareConversation } from "../../components/ShareConversationModal";
 import ContactDrawer from "../../components/ContactDrawer";
 import { getContactDisplayName, formatPhoneNumber, isPendingResolution, PENDING_TOOLTIP } from "../../helpers/contactHelper";
 import { StatCard, StatusPill, EmptyState } from "../../components/ui";
@@ -1343,6 +1345,7 @@ const Audit = () => {
 
   // Modal Exportação
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
 
   // Modal Visualizador de Mídias (Popup Lightbox)
   const [mediaModalOpen, setMediaModalOpen] = useState(false);
@@ -2762,6 +2765,28 @@ const Audit = () => {
                     <PersonIcon fontSize="small" />
                   </IconButton>
                 )}
+                {canShareConversation(user) && selectedChat?.ticketId && (
+                  !isMobile ? (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<LinkIcon style={{ fontSize: 16 }} />}
+                      onClick={() => setShareModalOpen(true)}
+                    >
+                      Gerar link externo
+                    </Button>
+                  ) : (
+                    <IconButton
+                      size="small"
+                      onClick={() => setShareModalOpen(true)}
+                      className={classes.iconOutlined}
+                      title="Gerar link externo"
+                      aria-label="Gerar link externo"
+                    >
+                      <LinkIcon fontSize="small" />
+                    </IconButton>
+                  )
+                )}
                 {sendStatus?.allowed && (
                   <Tooltip
                     title={
@@ -3268,6 +3293,12 @@ const Audit = () => {
         endDate={endDate}
         onlyDeleted={onlyDeleted}
         mediaType={mediaType}
+      />
+      <ShareConversationModal
+        open={shareModalOpen}
+        onClose={() => setShareModalOpen(false)}
+        ticketId={selectedChat?.ticketId}
+        contactName={selectedChat?.contact ? getContactDisplayName(selectedChat.contact) : ""}
       />
       <MediaViewerModal
         open={mediaModalOpen}

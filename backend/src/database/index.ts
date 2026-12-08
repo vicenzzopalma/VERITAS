@@ -17,6 +17,7 @@ import UserSectorPermission from "../models/UserSectorPermission";
 import AuditSendLog from "../models/AuditSendLog";
 import HiddenMessage from "../models/HiddenMessage";
 import SharedConversationLink from "../models/SharedConversationLink";
+import SharedConversationAccess from "../models/SharedConversationAccess";
 
 // eslint-disable-next-line
 const dbConfig = require("../config/database");
@@ -41,7 +42,8 @@ const models = [
   UserSectorPermission,
   AuditSendLog,
   HiddenMessage,
-  SharedConversationLink
+  SharedConversationLink,
+  SharedConversationAccess
 ];
 
 sequelize.addModels(models);

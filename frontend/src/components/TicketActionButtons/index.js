@@ -3,7 +3,7 @@ import { useHistory, useParams } from "react-router-dom";
 
 import { makeStyles } from "@material-ui/core/styles";
 import { IconButton } from "@material-ui/core";
-import { MoreVert, Replay, Check, Undo } from "@material-ui/icons";
+import { MoreVert, Replay, Check, Undo, Link as LinkIcon } from "@material-ui/icons";
 
 import { i18n } from "../../translate/i18n";
 import api from "../../services/api";
@@ -11,6 +11,7 @@ import TicketOptionsMenu from "../TicketOptionsMenu";
 import ButtonWithSpinner from "../ButtonWithSpinner";
 import toastError from "../../errors/toastError";
 import { AuthContext } from "../../context/Auth/AuthContext";
+import ShareConversationModal, { canShareConversation } from "../ShareConversationModal";
 
 const useStyles = makeStyles(theme => ({
 	actionButtons: {
@@ -37,6 +38,7 @@ const TicketActionButtons = ({ ticket }) => {
 	const { ticketId } = useParams();
 	const [anchorEl, setAnchorEl] = useState(null);
 	const [loading, setLoading] = useState(false);
+	const [shareOpen, setShareOpen] = useState(false);
 	const ticketOptionsMenuOpen = Boolean(anchorEl);
 	const { user } = useContext(AuthContext);
 
@@ -75,6 +77,25 @@ const TicketActionButtons = ({ ticket }) => {
 
 	return (
 		<div className={classes.actionButtons}>
+			{canShareConversation(user) && (ticket?.id || ticketId) && (
+				<>
+					<IconButton
+						id="ticket-action-share-link-button"
+						className={classes.moreButton}
+						title="Gerar link externo"
+						aria-label="Gerar link externo"
+						onClick={() => setShareOpen(true)}
+					>
+						<LinkIcon fontSize="small" />
+					</IconButton>
+					<ShareConversationModal
+						open={shareOpen}
+						onClose={() => setShareOpen(false)}
+						ticketId={ticket?.id || ticketId}
+						contactName={ticket?.contact?.name || ""}
+					/>
+				</>
+			)}
 			{ticket.status === "closed" && (
 				<ButtonWithSpinner
 					loading={loading}
