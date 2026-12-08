@@ -4,7 +4,7 @@ import { Request } from "express";
 /**
  * Obtém o IP real do cliente mesmo atrás do Cloudflare Edge Tunnel, Nginx ou proxies reversos.
  */
-const getClientIp = (req: Request): string => {
+export const getClientIp = (req: Request): string => {
   const cfIp = req.headers["cf-connecting-ip"] as string;
   if (cfIp) return cfIp;
 
@@ -40,4 +40,16 @@ export const loginLimiter = rateLimit({
   message: {
     error: "Muitas tentativas de autenticação falhas. Por motivos de segurança, tente novamente em 15 minutos."
   }
+});
+
+
+// Link externo de conversa (público): 300 requisições por minuto por IP
+// (a página puxa as mídias pelo mesmo caminho).
+export const sharedLinkLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => getClientIp(req),
+  message: { error: "Muitas requisições. Tente novamente em instantes." }
 });

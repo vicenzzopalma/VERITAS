@@ -17,8 +17,11 @@ import historyRecoveryRoutes from "./historyRecoveryRoutes";
 import auditRoutes from "./auditRoutes";
 import dashboardRoutes from "./dashboardRoutes";
 import sectorRoutes from "./sectorRoutes";
+import sharedConversationRoutes from "./sharedConversationRoutes";
 
 const routes = Router();
+
+routes.use(sharedConversationRoutes);
 
 routes.use(auditRoutes);
 routes.use(dashboardRoutes);

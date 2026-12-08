@@ -135,6 +135,7 @@ const server = http.createServer((req, res) => {
 
     // 2. Arquivos brutos do backend que nunca devem retornar index.html
     const isBackendFileOrRaw = parsedUrl.startsWith("/public/") || 
+                               parsedUrl.startsWith("/compartilhado/") || 
                                parsedUrl.startsWith("/audit/export") || 
                                parsedUrl.startsWith("/socket.io/");
 
@@ -242,6 +243,7 @@ const server = http.createServer((req, res) => {
         parsedUrl.startsWith("/auth/") ||
         parsedUrl.startsWith("/api/") ||
         parsedUrl.startsWith("/public/") ||
+        parsedUrl.startsWith("/compartilhado/") ||
         parsedUrl.startsWith("/socket.io/") ||
         parsedUrl.startsWith("/audit/") ||
         (parsedUrl.startsWith("/whatsapp") && parsedUrl !== "/whatsapp-control") ||
