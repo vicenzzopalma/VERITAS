@@ -46,6 +46,22 @@ export const linkState = (
 export const isWellFormedMessageId = (id: unknown): id is string =>
   typeof id === "string" && id.length > 0 && id.length <= 256;
 
+/**
+ * Número do próprio chip a partir de Whatsapps.session (creds.me.id, ex.:
+ * "5547999998914:22@s.whatsapp.net"). Sem sessão ou formato inesperado: "".
+ */
+export const connectionNumberFromSession = (session?: string | null): string => {
+  if (!session) return "";
+  try {
+    const data = JSON.parse(session);
+    const me = (data && (data.creds?.me || data.me)) || {};
+    const m = /^(\d{8,15})[:@]/.exec(String(me.id || ""));
+    return m ? m[1] : "";
+  } catch {
+    return "";
+  }
+};
+
 export type MediaKind = "image" | "audio" | "video" | "document" | null;
 
 export const mediaKindOf = (

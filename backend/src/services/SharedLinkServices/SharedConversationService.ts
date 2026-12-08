@@ -15,6 +15,7 @@ import {
   hashToken,
   isWellFormedMessageId,
   isWellFormedToken,
+  connectionNumberFromSession,
   linkState,
   Validity
 } from "./SharedLinkCore";
@@ -91,7 +92,7 @@ const ticketIdsOf = async (link: SharedConversationLink): Promise<number[]> => {
 
 export interface SharedConversation {
   contact: { name: string; number: string; isGroup: boolean };
-  whatsapp: { name: string };
+  whatsapp: { name: string; number: string };
   messages: Message[];
 }
 
@@ -101,13 +102,13 @@ export const loadSharedConversation = async (
 ): Promise<SharedConversation> => {
   const [contact, whatsapp, ticketIds] = await Promise.all([
     Contact.findByPk(link.contactId, { attributes: ["id", "name", "number", "isGroup"] }),
-    Whatsapp.findByPk(link.whatsappId, { attributes: ["id", "name"] }),
+    Whatsapp.findByPk(link.whatsappId, { attributes: ["id", "name", "session"] }),
     ticketIdsOf(link)
   ]);
   const messages = ticketIds.length
     ? await Message.findAll({
         where: { ticketId: { [Op.in]: ticketIds }, id: notHiddenMessageId() },
-        include: [{ model: Contact, as: "contact", attributes: ["id", "name"] }],
+        include: [{ model: Contact, as: "contact", attributes: ["id", "name", "number"] }],
         order: [["createdAt", "ASC"]]
       })
     : [];
@@ -117,7 +118,10 @@ export const loadSharedConversation = async (
       number: contact?.number || "",
       isGroup: Boolean(contact?.isGroup)
     },
-    whatsapp: { name: whatsapp?.name || "" },
+    whatsapp: {
+      name: whatsapp?.name || "",
+      number: connectionNumberFromSession((whatsapp as any)?.session)
+    },
     messages
   };
 };

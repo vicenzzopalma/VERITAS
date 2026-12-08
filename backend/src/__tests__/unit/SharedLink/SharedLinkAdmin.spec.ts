@@ -98,7 +98,7 @@ beforeAll(async () => {
   const User = require("../../../models/User").default;
 
   await User.create({ id: 7, name: "Admin Teste", email: "a@t.local", passwordHash: "x", profile: "admin_master" }).catch(() => null);
-  await Whatsapp.create({ id: 1, name: "CONEXAO A", status: "CONNECTED" });
+  await Whatsapp.create({ id: 1, name: "CONEXAO A", status: "CONNECTED", session: JSON.stringify({ me: { id: "5547999998914:22@s.whatsapp.net", name: "x" } }) });
   await Contact.bulkCreate([
     { id: 1, name: "Cliente Alvo", number: "556599749790" },
     { id: 2, name: "Outro Cliente", number: "5547900002222" }
@@ -249,5 +249,24 @@ describe("página e zip", () => {
     expect(html).not.toContain("Baixar tudo");
     const rows = await Access.findAll({ where: { linkId, kind: "zip" }, raw: true });
     expect(rows.length).toBe(1);
+  });
+});
+
+describe("remetente e destinatário em cada balão", () => {
+  it("número da conexão vem de creds.me.id; sem sessão fica vazio", () => {
+    const core = require("../../../services/SharedLinkServices/SharedLinkCore");
+    expect(core.connectionNumberFromSession(JSON.stringify({ me: { id: "5547999998914:22@s.whatsapp.net" } }))).toBe("5547999998914");
+    expect(core.connectionNumberFromSession(JSON.stringify({ creds: { me: { id: "5511988887777@s.whatsapp.net" } } }))).toBe("5511988887777");
+    expect(core.connectionNumberFromSession(null)).toBe("");
+    expect(core.connectionNumberFromSession("lixo")).toBe("");
+  });
+
+  it("enviada: de conexão (número) para contato (número); recebida: o inverso", async () => {
+    const res = await request(app).post("/shared-links").set(as("admin_master")).send({ ticketId: 11, validity: "7d" }).expect(201);
+    const page = await request(app).get(res.body.path).expect(200);
+    const conn = 'CONEXAO A <span class="num">+55 (47) 99999-8914</span>';
+    const cli = 'Cliente Alvo <span class="num">+55 (65) 9974-9790</span>';
+    expect(page.text).toContain(`<span class="who-from">${conn}</span><span class="who-to">para ${cli}</span>`);
+    expect(page.text).toContain(`<span class="who-from">${cli}</span><span class="who-to">para ${conn}</span>`);
   });
 });

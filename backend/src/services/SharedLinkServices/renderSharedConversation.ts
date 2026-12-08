@@ -46,6 +46,11 @@ export const formatPhone = (n: string): string => {
   return d ? `+${d}` : "";
 };
 
+const party = (name: string, number: string): string => {
+  const phone = formatPhone(number);
+  return `${escapeHtml(name)}${phone && phone !== name ? ` <span class="num">${escapeHtml(phone)}</span>` : ""}`;
+};
+
 export interface RenderOptions {
   /** URL da mídia de uma mensagem (online: rota com token; zip: arquivo local). */
   mediaUrl: (messageId: string, download: boolean) => string;
@@ -79,9 +84,16 @@ export const renderSharedConversation = (
       lastDay = day;
     }
     const side = m.fromMe ? "out" : "in";
-    const sender = m.fromMe
-      ? escapeHtml(conv.whatsapp.name || "Enviada")
-      : escapeHtml((conv.contact.isGroup && (m as any).contact?.name) || contactName);
+    // Quem envia e quem recebe, com nome e número (pedido do dono)
+    const conn = party(conv.whatsapp.name || "Conexão", conv.whatsapp.number);
+    const participant = (m as any).contact;
+    const contactParty = conv.contact.isGroup
+      ? party(participant?.name || "Participante", participant?.number || "")
+      : party(contactName, conv.contact.number);
+    const groupParty = party(contactName, "");
+    const from = m.fromMe ? conn : contactParty;
+    const to = m.fromMe ? (conv.contact.isGroup ? groupParty : contactParty) : conn;
+    const sender = `<span class="who-from">${from}</span><span class="who-to">para ${to}</span>`;
     const id = String(m.id);
     let media = "";
     const fileName = raw ? path.basename(raw) : "";
@@ -149,7 +161,9 @@ main{max-width:920px;margin:0 auto;padding:8px 16px 40px}
 .in .bubble:before{left:-8px;background:linear-gradient(to bottom left,#fff 50%,transparent 50%)}
 .out .bubble:before{right:-8px;background:linear-gradient(to bottom right,#d9fdd3 50%,transparent 50%)}
 .bubble.del{outline:1px dashed #e53935;outline-offset:-1px}
-.sender{font-size:12.5px;font-weight:600;color:#027eb5;margin-bottom:2px}.out .sender{color:#1f7a4d}
+.sender{font-size:12.5px;font-weight:600;color:#027eb5;margin-bottom:3px;line-height:1.3}.out .sender{color:#1f7a4d}
+.sender .num{font-weight:500;opacity:.85;white-space:nowrap}
+.who-from{display:block}.who-to{display:block;font-size:11px;font-weight:500;color:#667781}.who-to .num{opacity:1}
 .text{font-size:14.2px;line-height:1.42;white-space:normal}
 .meta{text-align:right;font-size:11px;color:#667781;margin-top:2px;cursor:default}
 .tick{color:#53bdeb;margin-left:3px;letter-spacing:-3px}
@@ -172,7 +186,9 @@ footer{text-align:center;font-size:11px;color:#667781;padding:0 16px 24px}
 @media print{header{position:static}.zip,#lb{display:none!important}.day{position:static}body{background:#fff}}
 </style></head><body>
 <header><div class="av">${escapeHtml((contactName.replace(/[^\p{L}\p{N}]/gu, "").charAt(0) || "?").toUpperCase())}</div><div class="who"><h1>${escapeHtml(contactName)}</h1><p>${escapeHtml(phone)}${
-    conv.whatsapp.name ? ` · conexão ${escapeHtml(conv.whatsapp.name)}` : ""
+    conv.whatsapp.name
+      ? ` · conexão ${escapeHtml(conv.whatsapp.name)}${conv.whatsapp.number ? ` ${escapeHtml(formatPhone(conv.whatsapp.number))}` : ""}`
+      : ""
   }</p></div>${zipBtn}</header>
 <div class="info"><span>🔒 Somente leitura · horários de Brasília · ${counts.total} mensagens, ${counts.image} imagens, ${counts.audio} áudios, ${counts.video} vídeos, ${counts.document} documentos</span></div>
 <main>${rows.join("\n") || '<p class="info">Nenhuma mensagem.</p>'}</main>
