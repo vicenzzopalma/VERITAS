@@ -261,6 +261,10 @@ async function resolveUserFromSsoToken(ssoToken) {
       );
     }
 
+    // Usuário desativado no CRM não entra nem via SSO do VERITAS (o login por
+    // senha já retorna 403 neste mesmo caso em /api/auth/login).
+    if (targetUser && targetUser.is_active === 0) return null;
+
     // 3. Se ainda não existe no CRM, cria o usuário para preservar a identidade individual
     const allowAllTabs = isMasterAdmin ? 1 : 0;
     if (!targetUser && (rawName || emailPrefix)) {
