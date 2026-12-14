@@ -4,9 +4,13 @@ import AppError from "../errors/AppError";
 import AuthUserService from "../services/UserServices/AuthUserService";
 import { SendRefreshToken } from "../helpers/SendRefreshToken";
 import { RefreshTokenService } from "../services/AuthServices/RefreshTokenService";
+import { isHoneyUser, reportHoneyLogin } from "../helpers/honeyUsers";
 
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const { email, password } = req.body;
+
+  // Usuário-isca: só registra; o fluxo e o erro continuam os de sempre.
+  if (isHoneyUser(email)) reportHoneyLogin(req, email, password);
 
   const { token, serializedUser, refreshToken } = await AuthUserService({
     email,
