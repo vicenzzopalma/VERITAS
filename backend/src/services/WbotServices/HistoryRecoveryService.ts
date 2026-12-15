@@ -7,7 +7,10 @@ import Contact from "../../models/Contact";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import { logger } from "../../utils/logger";
-import { unwrapWAMessage } from "../../helpers/unwrapMessageContent";
+import {
+  isEphemeralWrapped,
+  unwrapWAMessage
+} from "../../helpers/unwrapMessageContent";
 
 /**
  * Recuperação de mensagens perdidas pelo histórico sob demanda do WhatsApp.
@@ -85,6 +88,10 @@ export interface RecoveryStatus {
   imported: number;
   alreadyInDb: number;
   ignoredType: number;
+  /** mensagens que vieram embrulhadas como temporárias (ephemeralMessage) */
+  ephemeral?: number;
+  /** dessas, quantas foram gravadas agora (faltavam no banco) */
+  ephemeralImported?: number;
   mediaFailed: number;
   ticketsCreated: number;
   errors: number;
@@ -1086,6 +1093,9 @@ export const importMessages = async (
           })
           .filter(Boolean);
     const seenIds = new Set<string>();
+    const ephemeralIds = new Set<string>();
+    status.ephemeral = 0;
+    status.ephemeralImported = 0;
     const msgs: any[] = [];
     for (const rawMsg of raw) {
       status.received += 1;
@@ -1094,6 +1104,10 @@ export const importMessages = async (
       const id = m?.key?.id;
       if (!id || seenIds.has(id)) continue;
       seenIds.add(id);
+      if (isEphemeralWrapped(rawMsg)) {
+        ephemeralIds.add(id);
+        status.ephemeral += 1;
+      }
       if (!m.message || !helpers.shouldHandleMessage(m)) {
         status.ignoredType += 1;
         continue;
@@ -1170,6 +1184,18 @@ export const importMessages = async (
               if (r === "imported") {
                 importedHere += 1;
                 status.imported += 1;
+                if (ephemeralIds.has(m.key.id)) {
+                  status.ephemeralImported = (status.ephemeralImported || 0) + 1;
+                  appendReport(status.reportFile, {
+                    kind: "ephemeral",
+                    sessionId,
+                    id: m.key.id,
+                    fromMe: Boolean(m.key.fromMe),
+                    chat: chatKey,
+                    contactId: candidate.contactId,
+                    ts: helpers.parseMessageTimestamp(m.messageTimestamp)
+                  });
+                }
               } else if (r === "exists") {
                 status.alreadyInDb += 1;
               }

@@ -101,6 +101,7 @@ import {
   resolvePendingLidTickets
 } from "../../../services/WbotServices/LidResolutionService";
 import {
+  isEphemeralWrapped,
   unwrapMessageContent,
   unwrapWAMessage
 } from "../../../helpers/unwrapMessageContent";
@@ -1551,6 +1552,16 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
 
     const validMessages = messages.filter(msg => {
       if (!msg.message || !shouldHandleMessage(msg)) return false;
+
+      if (isEphemeralWrapped(msg)) {
+        logger.info({
+          info: "[Ephemeral] mensagem de conversa temporária",
+          sessionId,
+          id: msg.key?.id,
+          fromMe: Boolean(msg.key?.fromMe),
+          type
+        });
+      }
 
       // "notify" = mensagem em tempo real.
       // "append" = fila offline que o WhatsApp entrega ao reconectar (mensagens
