@@ -100,6 +100,11 @@ import {
   resolveLidToPhoneNumber,
   resolvePendingLidTickets
 } from "../../../services/WbotServices/LidResolutionService";
+import {
+  isEphemeralWrapped,
+  unwrapMessageContent,
+  unwrapWAMessage
+} from "../../../helpers/unwrapMessageContent";
 
 type WALogger = NonNullable<Parameters<typeof makeInMemoryStore>[0]["logger"]>;
 
@@ -481,7 +486,8 @@ const useSessionAuthState = async (whatsapp: Whatsapp) => {
   };
 };
 
-const mapMessageType = (msg: WAMessage): MessageType => {
+const mapMessageType = (rawMsg: WAMessage): MessageType => {
+  const msg = unwrapWAMessage(rawMsg);
   const messageType = getContentType(msg.message || undefined);
 
   if (messageType === "audioMessage" && msg.message?.audioMessage?.ptt) {
@@ -504,8 +510,9 @@ const mapMessageType = (msg: WAMessage): MessageType => {
   return typeMap[messageType || ""] || "chat";
 };
 
-const getMessageBody = (msg: WAMessage): string => {
+const getMessageBody = (rawMsg: WAMessage): string => {
   try {
+    const msg = unwrapWAMessage(rawMsg);
     const messageType = getContentType(msg.message || undefined);
 
     if (messageType === "conversation") {
@@ -556,7 +563,8 @@ const getMessageBody = (msg: WAMessage): string => {
   }
 };
 
-const getQuotedMessageId = (msg: WAMessage): string | undefined => {
+const getQuotedMessageId = (rawMsg: WAMessage): string | undefined => {
+  const msg = unwrapWAMessage(rawMsg);
   const quotedMessageId =
     msg.message?.extendedTextMessage?.contextInfo?.stanzaId ||
     msg.message?.imageMessage?.contextInfo?.stanzaId ||
@@ -567,7 +575,8 @@ const getQuotedMessageId = (msg: WAMessage): string | undefined => {
   return quotedMessageId;
 };
 
-const hasMedia = (msg: WAMessage): boolean => {
+const hasMedia = (rawMsg: WAMessage): boolean => {
+  const msg = unwrapWAMessage(rawMsg);
   const messageType = getContentType(msg.message || undefined);
   return [
     "imageMessage",
@@ -598,7 +607,10 @@ const parseMessageTimestamp = (ts: any): number => {
   return n < 10000000000 ? n * 1000 : n;
 };
 
-const shouldHandleMessage = (msg: WAMessage): boolean => {
+const shouldHandleMessage = (rawMsg: WAMessage): boolean => {
+  // Mensagens temporárias chegam dentro de ephemeralMessage (e similares):
+  // sem desembrulhar, o tipo vira "ephemeralMessage" e a mensagem era descartada.
+  const msg = unwrapWAMessage(rawMsg);
   const remoteJid = msg.key?.remoteJid || "";
   const participant = msg.key?.participant || "";
 
@@ -704,7 +716,7 @@ const convertToContactPayload = async (
   wbot: Session
 ): Promise<ContactPayload> => {
   const keyExt = (msg.key || {}) as ExtendedKey;
-  const content = msg.message || {};
+  const content = unwrapMessageContent(msg.message) || {};
   const ctx = (content?.extendedTextMessage?.contextInfo ||
     content?.imageMessage?.contextInfo ||
     content?.videoMessage?.contextInfo ||
@@ -962,9 +974,10 @@ const convertToContactPayload = async (
 };
 
 const convertToMediaPayload = async (
-  msg: WAMessage,
+  rawMsg: WAMessage,
   wbot: Session
 ): Promise<MediaPayload | undefined> => {
+  const msg = unwrapWAMessage(rawMsg);
   if (!hasMedia(msg)) return undefined;
 
   // TODO save direct to disc using stream
@@ -1539,6 +1552,16 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
 
     const validMessages = messages.filter(msg => {
       if (!msg.message || !shouldHandleMessage(msg)) return false;
+
+      if (isEphemeralWrapped(msg)) {
+        logger.info({
+          info: "[Ephemeral] mensagem de conversa temporária",
+          sessionId,
+          id: msg.key?.id,
+          fromMe: Boolean(msg.key?.fromMe),
+          type
+        });
+      }
 
       // "notify" = mensagem em tempo real.
       // "append" = fila offline que o WhatsApp entrega ao reconectar (mensagens

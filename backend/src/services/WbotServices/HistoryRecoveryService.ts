@@ -7,6 +7,10 @@ import Contact from "../../models/Contact";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import { logger } from "../../utils/logger";
+import {
+  isEphemeralWrapped,
+  unwrapWAMessage
+} from "../../helpers/unwrapMessageContent";
 
 /**
  * Recuperação de mensagens perdidas pelo histórico sob demanda do WhatsApp.
@@ -84,6 +88,10 @@ export interface RecoveryStatus {
   imported: number;
   alreadyInDb: number;
   ignoredType: number;
+  /** mensagens que vieram embrulhadas como temporárias (ephemeralMessage) */
+  ephemeral?: number;
+  /** dessas, quantas foram gravadas agora (faltavam no banco) */
+  ephemeralImported?: number;
   mediaFailed: number;
   ticketsCreated: number;
   errors: number;
@@ -166,9 +174,10 @@ export const selectHistoryMessages = (
   helpers: Pick<HistoryHelpers, "shouldHandleMessage" | "parseMessageTimestamp">
 ): { inWindow: any[]; ignoredType: number; oldest?: Anchor; forChat: number } => {
   const jidSet = new Set(chatJids);
-  const forChat = messages.filter(
-    m => m?.key?.remoteJid && jidSet.has(m.key.remoteJid)
-  );
+  // desembrulha mensagens temporárias (ephemeralMessage etc.) antes do filtro de tipo
+  const forChat = messages
+    .filter(m => m?.key?.remoteJid && jidSet.has(m.key.remoteJid))
+    .map(m => unwrapWAMessage(m));
   let oldest: Anchor | undefined;
   let ignoredType = 0;
   const inWindow: any[] = [];
@@ -1084,14 +1093,34 @@ export const importMessages = async (
           })
           .filter(Boolean);
     const seenIds = new Set<string>();
+    const ephemeralIds = new Set<string>();
+    status.ephemeral = 0;
+    status.ephemeralImported = 0;
     const msgs: any[] = [];
-    for (const m of raw) {
+    for (const rawMsg of raw) {
       status.received += 1;
+      // mensagens temporárias vêm dentro de ephemeralMessage: desembrulha antes do filtro
+      const m = unwrapWAMessage(rawMsg);
       const id = m?.key?.id;
       if (!id || seenIds.has(id)) continue;
       seenIds.add(id);
+      if (isEphemeralWrapped(rawMsg)) {
+        ephemeralIds.add(id);
+        status.ephemeral += 1;
+      }
       if (!m.message || !helpers.shouldHandleMessage(m)) {
         status.ignoredType += 1;
+        const jid = String(m?.key?.remoteJid || "");
+        if (jid && !jid.endsWith("@g.us") && !jid.includes("broadcast")) {
+          // só as chaves do conteúdo (sem texto), para achar tipos descartados
+          appendReport(status.reportFile, {
+            kind: "ignored",
+            id,
+            fromMe: Boolean(m?.key?.fromMe),
+            keys: Object.keys(rawMsg?.message || {}),
+            inner: Object.keys(m?.message || {})
+          });
+        }
         continue;
       }
       const ts = helpers.parseMessageTimestamp(m.messageTimestamp);
@@ -1166,6 +1195,18 @@ export const importMessages = async (
               if (r === "imported") {
                 importedHere += 1;
                 status.imported += 1;
+                if (ephemeralIds.has(m.key.id)) {
+                  status.ephemeralImported = (status.ephemeralImported || 0) + 1;
+                  appendReport(status.reportFile, {
+                    kind: "ephemeral",
+                    sessionId,
+                    id: m.key.id,
+                    fromMe: Boolean(m.key.fromMe),
+                    chat: chatKey,
+                    contactId: candidate.contactId,
+                    ts: helpers.parseMessageTimestamp(m.messageTimestamp)
+                  });
+                }
               } else if (r === "exists") {
                 status.alreadyInDb += 1;
               }
