@@ -1110,6 +1110,17 @@ export const importMessages = async (
       }
       if (!m.message || !helpers.shouldHandleMessage(m)) {
         status.ignoredType += 1;
+        const jid = String(m?.key?.remoteJid || "");
+        if (jid && !jid.endsWith("@g.us") && !jid.includes("broadcast")) {
+          // só as chaves do conteúdo (sem texto), para achar tipos descartados
+          appendReport(status.reportFile, {
+            kind: "ignored",
+            id,
+            fromMe: Boolean(m?.key?.fromMe),
+            keys: Object.keys(rawMsg?.message || {}),
+            inner: Object.keys(m?.message || {})
+          });
+        }
         continue;
       }
       const ts = helpers.parseMessageTimestamp(m.messageTimestamp);
