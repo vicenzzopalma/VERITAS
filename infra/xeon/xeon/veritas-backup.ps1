@@ -143,7 +143,9 @@ try {
     foreach($p in @(@("$app\backend\whaticket.sqlite", 'whaticket.sqlite'), @("$app\Gestão de celulares\database.sqlite", 'celulares-database.sqlite'))){
       & $py -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close(); s.close()" $p[0] (Join-Path $snap $p[1])
     }
-    Invoke-Restic -r $Repo backup --host veritas-xeon --tag xeon $snap "$app\backend\public" | Select-Object -Last 2 | ForEach-Object { Log "  $_" }
+    # Só os bancos: reler os 19 GB de mídias levava mais de 20 min num Xeon de 4 GB e, pelo mutex, travava os
+    # backups seguintes (teste de 14/12). As mídias novas da promoção vão no tar do failback.
+    Invoke-Restic -r $Repo backup --host veritas-xeon --tag xeon $snap | Select-Object -Last 2 | ForEach-Object { Log "  $_" }
     if($LASTEXITCODE -eq 0){ Set-Stamp 'last_db'; Set-Stamp 'last_full'; Log 'ok (xeon)' } else { Send-Alert 'falha' "Backup local do Xeon promovido falhou (rc=$LASTEXITCODE)." }
     Write-Status @{ last_mode = 'xeon' }; exit 0
   }

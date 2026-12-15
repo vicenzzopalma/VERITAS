@@ -211,4 +211,5 @@ As mensagens que chegarem ao WhatsApp durante a janela de troca ficam na fila do
 4. **Snapshot do failback parado por 12 min.** Corrigido: o failback agora para a promoção, o backup e os processos restic antes do snapshot, e o `promote` só restaura mídias com `-ComMidias`.
 5. **ssh do Windows preso depois do fim do `apply.sh`.** Corrigido: tempo limite e marcador `processos-iniciados`; o `pm2 start` não segura mais a saída.
 6. **Data do restic com 9 casas de fração de segundo** e array JSON no PowerShell 5.1. Corrigidos em `Get-LatestDbSnapUtc`.
-7. **Quick tunnel:** morreu com o Xeon sem RAM. Com o Xeon ocioso, o mesmo túnel numa tarefa S4U deu URL em 10 s. É consequência do item 1.
+7. **Backup local do Xeon promovido relia os 19 GB de mídias** e, pelo mutex, travou os backups da VPS por 20 min depois da volta. Corrigido: esse modo agora copia só os bancos.
+8. **Quick tunnel:** morreu com o Xeon sem RAM. Com o Xeon ocioso, o mesmo túnel numa tarefa S4U deu URL em 10 s. É consequência do item 1.
