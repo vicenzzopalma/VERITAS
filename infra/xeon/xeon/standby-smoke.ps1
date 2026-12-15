@@ -7,7 +7,10 @@
     4. confere o frontend (127.0.0.1:6001) e a trava sem WhatsApp (nenhuma conexão CONNECTED aberta aqui);
     5. apaga o usuário temporário (a cópia também é sobrescrita no próximo start).
   Nunca roda contra a VPS.
+  -EnviarTicket N -Texto "..." : com o Xeon PROMOVIDO e WhatsApp ligado, envia uma mensagem de teste pelo ticket N
+  (usar só um ticket do próprio dono; nunca de cliente).
 #>
+param([int]$EnviarTicket = 0, [string]$Texto = '')
 . (Join-Path $PSScriptRoot 'standby-common.ps1')
 $db = "$App\backend\whaticket.sqlite"
 $py = (Get-Command python.exe).Source
@@ -54,9 +57,15 @@ c.commit()
     $ms = Invoke-RestMethod -Uri "http://127.0.0.1:6002/messages/$($first.id)?pageNumber=1" -Headers $h -TimeoutSec 60
     $res.messages_read = @($ms.messages).Count
   }
+  if($EnviarTicket -gt 0){
+    if(-not (Test-Path (Join-Path $SbState 'whatsapp-on.txt'))){ throw 'envio de teste só com o WhatsApp ligado (promovido)' }
+    $sb = @{ body = $Texto; fromMe = $true; read = 1 } | ConvertTo-Json
+    $null = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:6002/messages/$EnviarTicket" -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($sb)) -TimeoutSec 60
+    $res.enviado_ticket = $EnviarTicket
+  }
   $res.frontend = (Invoke-WebRequest 'http://127.0.0.1:6001/' -UseBasicParsing -TimeoutSec 15).StatusCode
   $res.whatsapp_lock = -not (Test-Path (Join-Path $SbState 'whatsapp-on.txt'))
-  $res.ok = ($res.login -and $res.tickets_page -gt 0 -and $res.frontend -eq 200 -and $res.whatsapp_lock)
+  $res.ok = ($res.login -and $res.tickets_page -gt 0 -and $res.frontend -eq 200 -and ($res.whatsapp_lock -or (Test-Path $PromotedFlag)))
 } catch {
   $res.ok = $false; $res.error = $_.Exception.Message
 } finally {

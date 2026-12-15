@@ -177,3 +177,38 @@ As mensagens que chegarem ao WhatsApp durante a janela de troca ficam na fila do
 - Túnel atrás de NAT: o quick tunnel publicou um servidor descartável. A URL saiu em 7 s e a resposta chegou pela internet em 17 s.
 - Alerta: o TESTE do Xeon saiu pelo `veritas-alerta` (1722 para o 2539) com resultado "enviado".
 - Não testados, para não derrubar a produção: promoção com WhatsApp (fence) e failback de ponta a ponta. Os dois exigem uma janela combinada com o dono.
+
+## Teste real de troca, 14/12/2026 (22:34 a 23:05, autorizado pelo dono)
+
+**Linha do tempo (horário de Brasília)**
+
+| Hora | Evento |
+|---|---|
+| 22:08 a 22:33 | Standby Sync (reserva com o mesmo git HEAD da produção, `a03df97`) |
+| 22:34:11 | Aviso de início ao dono (1722 para 2539, entregue) e `promote.ps1 -ComWhatsApp -Forcar -Rapido` |
+| 22:34:16 | Fence ok: backend, sync-agent e crm-celulares da VPS parados (atendimento fora a partir daqui) |
+| 22:34:29 | Backup dos bancos pós-fence (RPO zero, 1.562.263 mensagens) |
+| 22:35:49 | Bancos restaurados no Xeon e subida com WhatsApp |
+| 22:37:43 | Frontend e backend do Xeon no ar (**3,5 min** após o comando) |
+| 22:37 a 22:49 | Sessões conectando uma a uma (fila offline de cada uma); só ~6 de 105 em 12 min; backend sem responder HTTP em 60 s; quick tunnel morreu antes de dar URL |
+| 22:49:55 | Teste abortado pelo roteiro: failback |
+| 23:04:05 | Snapshot dos bancos do Xeon (ficou 12 min parado disputando disco/RAM com o restore de mídias e o backup local) |
+| 23:05:11 | 264 MB enviados à VPS em 29 s; troca de bancos e `pm2 start` |
+| 23:05 a 23:11 | VPS: 105 de 105 sessões "Session connected", nenhum Bad MAC |
+| 23:14 | Aviso de fim ao dono (entregue) |
+
+**Resultado**
+
+- O atendimento ficou fora por **~31 min**, 1 min acima da janela de 30. Os 12 min de snapshot travado custaram esse tempo.
+- **Perda de mensagens:** nenhuma constatada. O Xeon não gravou mensagem nova: o banco ficou igual ao snapshot do fence. Na VPS, não há recebidas com hora dentro da janela, e o tráfego noturno era de 5 mensagens a cada 30 min. Na volta, 105 CONNECTED, igual ao passo (a).
+- **Envio e recebimento pelo Xeon:** não testados. O login de teste estourou o tempo limite (backend sem responder) e nenhuma mensagem foi enviada a ninguém.
+
+**Problemas e correções**
+
+1. **4 GB de RAM não comportam o primário com 105 sessões.** Com o reserva no ar sobraram 230 a 330 MB livres, houve paginação, as sessões conectavam em série devagar e o HTTP não respondia. *Não dá para corrigir em software:* para o Xeon ser segunda opção de verdade, precisa de RAM (16 GB recomendado). Até lá ele serve como backup e consulta sem WhatsApp, que foi testada ok.
+2. **Backup final pós-fence pulado em silêncio pelo mutex.** Corrigido antes do teste: o `promote` repete até existir snapshot depois do fence.
+3. **Failback com aspas na linha de comando do ssh**, que quebraria "Gestão de celulares". Corrigido antes do teste: o `apply.sh` vai como arquivo, com sha256, troca atômica e mesmo dono e modo.
+4. **Snapshot do failback parado por 12 min.** Corrigido: o failback agora para a promoção, o backup e os processos restic antes do snapshot, e o `promote` só restaura mídias com `-ComMidias`.
+5. **ssh do Windows preso depois do fim do `apply.sh`.** Corrigido: tempo limite e marcador `processos-iniciados`; o `pm2 start` não segura mais a saída.
+6. **Data do restic com 9 casas de fração de segundo** e array JSON no PowerShell 5.1. Corrigidos em `Get-LatestDbSnapUtc`.
+7. **Quick tunnel:** morreu com o Xeon sem RAM. Com o Xeon ocioso, o mesmo túnel numa tarefa S4U deu URL em 10 s. É consequência do item 1.

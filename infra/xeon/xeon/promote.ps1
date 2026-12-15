@@ -16,12 +16,12 @@
     * VPS saudável (site 200 e backend online): aborta, a menos que -Forcar.
   Depois de promovido, o monitor do Xeon aplica o fence de novo se a VPS voltar sozinha.
 #>
-param([switch]$ComWhatsApp, [switch]$VpsDesligadaNoPainel, [switch]$Forcar, [switch]$SemPublicar, [switch]$Rapido, [switch]$SyncCompleto, [switch]$Detached)
+param([switch]$ComWhatsApp, [switch]$VpsDesligadaNoPainel, [switch]$Forcar, [switch]$SemPublicar, [switch]$Rapido, [switch]$SyncCompleto, [switch]$ComMidias, [switch]$Detached)
 . (Join-Path $PSScriptRoot 'standby-common.ps1')
 
 if($env:SSH_CONNECTION -and -not $Detached){
   # Reexecuta como tarefa agendada para os processos sobreviverem ao fim da sessão SSH.
-  $flags = @(); foreach($n in 'ComWhatsApp','VpsDesligadaNoPainel','Forcar','SemPublicar','Rapido','SyncCompleto'){ if((Get-Variable $n).Value){ $flags += "-$n" } }
+  $flags = @(); foreach($n in 'ComWhatsApp','VpsDesligadaNoPainel','Forcar','SemPublicar','Rapido','SyncCompleto','ComMidias'){ if((Get-Variable $n).Value){ $flags += "-$n" } }
   Invoke-AsTask $PSCommandPath $flags 'VERITAS Promover (execucao)'
   exit 0
 }
@@ -52,9 +52,18 @@ if($ComWhatsApp){
     $chk = Invoke-VpsVerb 'fence-check' 30
     SbLog "fence rc=$($f.rc) backend VPS agora=$($chk.out)"
     if($chk.ok -and $chk.out -ne 'online'){
-      $wa = $true
       SbLog 'último backup dos bancos antes de assumir (RPO zero)'
-      & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $BkRoot 'scripts\veritas-backup.ps1') -Mode db | ForEach-Object { SbLog "  $_" }
+      # O backup precisa ser DEPOIS do fence. Se a tarefa agendada estiver rodando (mutex), espera e tenta de novo.
+      $fenceUtc = (Get-Date).ToUniversalTime().AddSeconds(-5)
+      $okSnap = $false
+      for($k = 1; $k -le 8 -and -not $okSnap; $k++){
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $BkRoot 'scripts\veritas-backup.ps1') -Mode db | ForEach-Object { SbLog "  $_" }
+        $snapUtc = Get-LatestDbSnapUtc
+        $okSnap = ($snapUtc -and $snapUtc -gt $fenceUtc)
+        if(-not $okSnap){ SbLog "  snapshot pós-fence ainda não existe (último: $snapUtc); nova tentativa em 20 s"; Start-Sleep 20 }
+      }
+      if($okSnap){ $wa = $true; SbLog "snapshot pós-fence ok ($snapUtc UTC)" }
+      else { SbLog 'SEM snapshot pós-fence: subindo SEM WhatsApp (os bancos do Xeon estariam atrás da VPS)' }
     } else { SbLog 'fence NÃO confirmado: subindo SEM WhatsApp' }
   } elseif($VpsDesligadaNoPainel){
     SbLog 'VPS inacessível e dono confirmou que ela está DESLIGADA no painel: WhatsApp liberado'
@@ -80,7 +89,9 @@ $runArgs = @{ Action = 'start' }
 if($wa){ $runArgs.WhatsApp = $true }
 if(-not $SemPublicar){ $runArgs.Publish = $true }
 & (Join-Path $PSScriptRoot 'standby-run.ps1') @runArgs
-if(-not $full){ Restore-Media }
+# Mídias novas: a varredura leva ~20 min e disputa disco/RAM com o reserva. No Xeon de 4 GB isso ajudou a travar
+# o backend no teste de 14/12; só com -ComMidias (ou rode Restore-Media depois, com o sistema estável).
+if(-not $full -and $ComMidias){ Restore-Media } elseif(-not $full){ SbLog 'mídias novas (até 4 h) NÃO restauradas: use -ComMidias ou Restore-Media depois' }
 $url = if(Test-Path (Join-Path $SbState 'tunnel-url.txt')){ (Get-Content (Join-Path $SbState 'tunnel-url.txt') -Raw).Trim() } else { '(sem túnel)' }
 SbLog ("=== PROMOVIDO em {0:N0}s. WhatsApp={1}. Acesso: {2}" -f $sw.Elapsed.TotalSeconds, $wa, $url)
 SbLog 'DNS: veritas.realess.com.br está na Joinvix (ns1/ns2.joinvix.com.br). Ver README infra/xeon, seção DNS.'

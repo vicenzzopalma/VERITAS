@@ -149,3 +149,11 @@ function Restore-Media {
   SbLog ("mídias: restic rc=$LASTEXITCODE em {0:N0}s" -f $sw.Elapsed.TotalSeconds)
 }
 
+function Get-LatestDbSnapUtc {
+  # Data (UTC) do snapshot mais novo com os bancos da VPS (tag db ou full).
+  # o restic dá 9 casas de fração de segundo; o .NET aceita 7
+  $j = Invoke-Restic -r $Repo snapshots --host veritas-vps --latest 1 --json
+  # (no PowerShell 5.1 o array do JSON chega como um item só: .time enumera os membros)
+  try { $times = @((($j -join "`n") | ConvertFrom-Json).time); ($times | ForEach-Object { [datetime]::Parse(($_ -replace '(\.\d{7})\d+', '$1')).ToUniversalTime() } | Sort-Object | Select-Object -Last 1) } catch { $null }
+}
+
