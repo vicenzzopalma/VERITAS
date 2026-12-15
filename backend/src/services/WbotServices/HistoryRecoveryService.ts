@@ -7,6 +7,7 @@ import Contact from "../../models/Contact";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import { logger } from "../../utils/logger";
+import { unwrapWAMessage } from "../../helpers/unwrapMessageContent";
 
 /**
  * Recuperação de mensagens perdidas pelo histórico sob demanda do WhatsApp.
@@ -166,9 +167,10 @@ export const selectHistoryMessages = (
   helpers: Pick<HistoryHelpers, "shouldHandleMessage" | "parseMessageTimestamp">
 ): { inWindow: any[]; ignoredType: number; oldest?: Anchor; forChat: number } => {
   const jidSet = new Set(chatJids);
-  const forChat = messages.filter(
-    m => m?.key?.remoteJid && jidSet.has(m.key.remoteJid)
-  );
+  // desembrulha mensagens temporárias (ephemeralMessage etc.) antes do filtro de tipo
+  const forChat = messages
+    .filter(m => m?.key?.remoteJid && jidSet.has(m.key.remoteJid))
+    .map(m => unwrapWAMessage(m));
   let oldest: Anchor | undefined;
   let ignoredType = 0;
   const inWindow: any[] = [];
@@ -1085,8 +1087,10 @@ export const importMessages = async (
           .filter(Boolean);
     const seenIds = new Set<string>();
     const msgs: any[] = [];
-    for (const m of raw) {
+    for (const rawMsg of raw) {
       status.received += 1;
+      // mensagens temporárias vêm dentro de ephemeralMessage: desembrulha antes do filtro
+      const m = unwrapWAMessage(rawMsg);
       const id = m?.key?.id;
       if (!id || seenIds.has(id)) continue;
       seenIds.add(id);
