@@ -11,6 +11,7 @@ import {
   isEphemeralWrapped,
   unwrapWAMessage
 } from "../../helpers/unwrapMessageContent";
+import SaveMessageInteractionService from "../MessageServices/SaveMessageInteractionService";
 
 /**
  * Recuperação de mensagens perdidas pelo histórico sob demanda do WhatsApp.
@@ -364,6 +365,11 @@ export const importRecoveredMessage = async (
       updatedAt: createdAt
       } as any,
       { silent: true }
+    );
+    await SaveMessageInteractionService(
+      finalId,
+      ticketRef.ticket.id,
+      payload.interativo
     );
   } catch (err: any) {
     if (err?.name === "SequelizeUniqueConstraintError") return "exists";
