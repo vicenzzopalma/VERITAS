@@ -28,7 +28,7 @@ const MIME_MAP: Record<string, string> = {
 /**
  * Detecta o MIME type real através de magic numbers binários nos primeiros bytes do arquivo.
  */
-function detectRealMimeType(filePath: string): string {
+export function detectRealMimeType(filePath: string): string {
   try {
     const fd = fs.openSync(filePath, "r");
     const buf = Buffer.alloc(16);
@@ -96,7 +96,7 @@ function detectRealMimeType(filePath: string): string {
  * Localiza o arquivo físico correspondente na pasta de uploads, resolvendo variações
  * como arquivos que começam com ponto (dotfiles), sem extensão ou com URL codificada.
  */
-function findPhysicalFile(rawFilename: string): string | null {
+export function findPhysicalFile(rawFilename: string): string | null {
   const publicDir = uploadConfig.directory;
   let decodedName = rawFilename;
   try {

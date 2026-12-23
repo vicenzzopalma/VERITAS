@@ -85,6 +85,7 @@ import {
   registrarChatsUpdate
 } from "../../../helpers/retornoIaArquivo"; // Fase 0a do negociador
 import { registrarConexao } from "../../../helpers/retornoIaSessao"; // Fase 0a (FMEA)
+import { registrarSessaoPainel } from "../../../helpers/painelSessao"; // painel do Esfera
 import {
   handleMessage,
   handleMessageAck,
@@ -1704,6 +1705,8 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
     // Fase 0a do negociador (FMEA): estado da sessão com hora, por conexão coberta
     // (no-op com RETORNO_IA_SESSAO_CONEXOES vazia). Nunca lança.
     registrarConexao(sessionId, update);
+    // Queda e volta para o painel do Esfera (no-op com PAINEL_CONEXOES vazia). Nunca lança.
+    registrarSessaoPainel(sessionId, update);
 
     // Estado da conexão da Marcela ao robô dela (no-op sem env).
     if (connection && marcelaConexoes().has(sessionId)) {
