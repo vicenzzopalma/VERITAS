@@ -6,6 +6,7 @@ import { AnyMessageContent } from "whaileys";
 export interface PedidoEnvio {
   chave?: string;
   whatsappId?: number;
+  numero_esperado?: string;
   telefone?: string;
   lid?: string;
   autor?: string;
@@ -33,6 +34,7 @@ export interface EnvioValidado {
   chave: string;
   resumo: string;
   whatsappId: number;
+  numeroEsperado: string;
   jid: string;
   autor: string;
   cursorVisto: number;
@@ -151,6 +153,13 @@ export const validarPedido = (
   if (typeof p.chave !== "string" || !/^[A-Za-z0-9_-]{16,100}$/.test(p.chave)) {
     throw invalido("ERR_CHAVE_INVALIDA", "chave deve ter 16 a 100 letras ou números");
   }
+  const numeroEsperado = p.numero_esperado as string;
+  if (typeof numeroEsperado !== "string" || !/^\d{12,13}$/.test(numeroEsperado)) {
+    throw invalido(
+      "ERR_NUMERO_ESPERADO_INVALIDO",
+      "numero_esperado obrigatório, com 12 ou 13 dígitos"
+    );
+  }
   const autor = typeof p.autor === "string" ? p.autor.trim() : "";
   if (!autor || autor.length > 100) {
     throw invalido("ERR_AUTOR_INVALIDO", "autor obrigatório, até 100 letras");
@@ -162,7 +171,7 @@ export const validarPedido = (
   const jid = lerDestino(p);
   const tipo = String(p.tipo);
   const conteudo = montarConteudo(p, tipo);
-  // cursor_visto fica fora: depois de uma recusa, o operador confirma com a mesma chave.
+  // cursor_visto e numero_esperado são travas, não conteúdo, e ficam fora: depois de uma recusa, o operador confirma com a mesma chave.
   const resumo = crypto
     .createHash("sha256")
     .update(
@@ -183,6 +192,7 @@ export const validarPedido = (
     chave: p.chave,
     resumo,
     whatsappId,
+    numeroEsperado,
     jid,
     autor,
     cursorVisto,

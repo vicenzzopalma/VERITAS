@@ -69,6 +69,7 @@ const pedido = (extra: any = {}) => {
   return {
     chave: `pedido-ficticio-${seq}`,
     whatsappId: 10,
+    numero_esperado: "5500900009999",
     telefone: FONE,
     autor: "Operador Teste",
     cursor_visto: 0,
@@ -105,7 +106,9 @@ beforeEach(async () => {
   process.env = {
     ...envOriginal,
     PAINEL_TOKEN: TOKEN,
-    PAINEL_CONEXOES: "10,11"
+    PAINEL_CONEXOES: "10,11",
+    PAINEL_ENVIO: "1",
+    PAINEL_DESDE: ""
   };
   await prepararDiario();
   for (const m of [
@@ -345,6 +348,86 @@ describe("mensagens por cursor", () => {
   });
 });
 
+describe("carga inicial (PAINEL_DESDE)", () => {
+  const DESDE = "2026-12-23T00:00:00-03:00";
+  const em = (iso: string) => ({ createdAt: new Date(iso) });
+  const ids = async (cursor = 0) =>
+    (await feed(cursor)).mensagens.map((m: any) => m.id);
+
+  // Mensagens gravadas antes de o painel existir.
+  beforeEach(async () => {
+    jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-24T21:10:00Z"));
+    process.env.PAINEL_CONEXOES = "";
+    await prepararDiario();
+    await chega(tickets.a, { id: "C3", ...em("2026-12-23T15:00:00.000Z") });
+    await chega(tickets.a, { id: "VESPERA", ...em("2026-12-23T02:59:59.999Z") });
+    await chega(tickets.a, { id: "C1", ...em("2026-12-23T03:00:00.000Z") });
+    await chega(tickets.b, { id: "C2", ...em("2026-12-23T04:00:00.000Z") });
+    await chega(tickets.fora, { id: "FORA", ...em("2026-12-23T04:00:00.000Z") });
+    process.env.PAINEL_CONEXOES = "10,11";
+    process.env.PAINEL_DESDE = DESDE;
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("nasce com as mensagens desde a data, só da lista, por ordem de hora", async () => {
+    await prepararDiario();
+    expect(await ids()).toEqual(["C1", "C2", "C3"]);
+  });
+
+  it("reiniciar não repete a carga", async () => {
+    await prepararDiario();
+    const { cursor } = await feed();
+    await prepararDiario();
+    expect((await feed()).cursor).toBe(cursor);
+    await chega(tickets.a, { id: "NOVA" });
+    await prepararDiario();
+    expect(await ids(cursor)).toEqual(["NOVA"]);
+  });
+
+  it("conexão que entra depois é carregada; a que volta recupera o período fora", async () => {
+    process.env.PAINEL_CONEXOES = "10";
+    await prepararDiario();
+    expect(await ids()).toEqual(["C1", "C3"]);
+    process.env.PAINEL_CONEXOES = "11";
+    await prepararDiario();
+    await chega(tickets.a, { id: "DURANTE" });
+    const { cursor } = await feed();
+    process.env.PAINEL_CONEXOES = "10,11";
+    await prepararDiario();
+    expect(await ids(cursor)).toEqual(["DURANTE"]);
+    expect((await ids()).sort()).toEqual(["C1", "C2", "C3", "DURANTE"]);
+  });
+
+  it.each(["", "ontem", "2026-12-23", "2026-12-23T00:00:00"])(
+    "sem data válida com fuso (%s) não carrega, mas o diário funciona",
+    async valor => {
+      process.env.PAINEL_DESDE = valor;
+      await prepararDiario();
+      expect(await ids()).toEqual([]);
+      await chega(tickets.a, { id: "NOVA" });
+      expect(await ids()).toEqual(["NOVA"]);
+    }
+  );
+
+  it("nunca volta mais de 31 dias", async () => {
+    await chega(tickets.a, { id: "ANTIGA", ...em("2026-11-20T12:00:00.000Z") });
+    process.env.PAINEL_DESDE = "2020-01-01T00:00:00Z";
+    await prepararDiario();
+    expect(await ids()).toEqual(["VESPERA", "C1", "C2", "C3"]);
+  });
+
+  it("falha na carga não derruba o diário", async () => {
+    jest
+      .spyOn(PainelConexao, "findAll")
+      .mockRejectedValueOnce(new Error("falha de teste") as never);
+    await prepararDiario();
+    await chega(tickets.a, { id: "NOVA" });
+    expect(await ids()).toEqual(["NOVA"]);
+    await prepararDiario();
+    expect((await ids()).sort()).toEqual(["C1", "C2", "C3", "NOVA"]);
+  });
+});
+
 describe("arquivo", () => {
   const gravado = "boleto_teste.aB3xZ.pdf";
   const caminho = path.join(uploadConfig.directory, gravado);
@@ -423,6 +506,7 @@ describe("estado", () => {
         nome: "CONEXAO A",
         situacao: "CONNECTED",
         conectada: true,
+        numero_conectado: "5500900009999",
         caiu_em: null,
         codigo_queda: null,
         ultima_entrada: "2026-12-23T13:00:00.000Z",
@@ -431,6 +515,7 @@ describe("estado", () => {
       expect.objectContaining({
         whatsappId: 11,
         conectada: false,
+        numero_conectado: null,
         caiu_em: "2026-12-23T15:00:00.000Z",
         codigo_queda: 401,
         ultima_entrada: null
@@ -441,6 +526,20 @@ describe("estado", () => {
 });
 
 describe("envio", () => {
+  it.each([undefined, "", "0", "true"])(
+    "com PAINEL_ENVIO %s responde 403 sem tocar no WhatsApp; a leitura segue",
+    async valor => {
+      if (valor === undefined) delete process.env.PAINEL_ENVIO;
+      else process.env.PAINEL_ENVIO = valor;
+      const r = await post(pedido());
+      expect([r.status, r.body.codigo]).toEqual([403, "ERR_ENVIO_DESLIGADO"]);
+      expect(mockGetWbot).not.toHaveBeenCalled();
+      expect(await PainelEnvio.count()).toBe(0);
+      expect((await feed()).ok).toBe(true);
+      expect((await get("/estado")).body.envio_ligado).toBe(false);
+    }
+  );
+
   it("envia só pela conexão pedida, grava o autor e ele volta na mensagem", async () => {
     const r = await post(pedido());
     expect(r.body).toEqual({
@@ -448,7 +547,9 @@ describe("envio", () => {
       mensagem_id: expect.stringMatching(/^3EB0/),
       repetido: false
     });
-    expect(mockGetWbot.mock.calls).toEqual([[10]]);
+    expect(new Set(mockGetWbot.mock.calls.map(c => c[0]))).toEqual(
+      new Set([10])
+    );
     expect(wbot.sendMessage).toHaveBeenCalledWith(
       `${FONE}@s.whatsapp.net`,
       { text: "Olá" },
@@ -571,6 +672,32 @@ describe("envio", () => {
     expect([r.status, r.body.codigo]).toEqual([409, "ERR_LID_NAO_SUPORTADO"]);
   });
 
+  it.each([
+    ["outro número", { id: "5500900008888:3@s.whatsapp.net" }, "5500900008888"],
+    ["sem número", undefined, null]
+  ])("recusa se a conexão está com %s", async (_nome, user, conectado) => {
+    wbot.user = user;
+    const r = await post(pedido());
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({
+      codigo: "ERR_NUMERO_DIVERGENTE",
+      numero_conectado: conectado
+    });
+    expect(wbot.sendMessage).not.toHaveBeenCalled();
+    expect(await PainelEnvio.count()).toBe(0);
+  });
+
+  it("o 9 a mais ou a menos não conta como número divergente", async () => {
+    const r = await post(pedido({ numero_esperado: "550000009999" }));
+    expect(r.body.ok).toBe(true);
+  });
+
+  it("desligado, recusa corpo vazio antes de validar", async () => {
+    process.env.PAINEL_ENVIO = "";
+    const r = await post({});
+    expect([r.status, r.body.codigo]).toEqual([403, "ERR_ENVIO_DESLIGADO"]);
+  });
+
   it("conexão fora da lista ou caída nunca usa outra", async () => {
     const fora = await post(pedido({ whatsappId: 12 }));
     expect([fora.status, fora.body.codigo]).toEqual([
@@ -630,6 +757,8 @@ describe("envio", () => {
 
   it.each([
     [{ chave: "curta" }, "ERR_CHAVE_INVALIDA"],
+    [{ numero_esperado: undefined }, "ERR_NUMERO_ESPERADO_INVALIDO"],
+    [{ numero_esperado: 5500900009999 }, "ERR_NUMERO_ESPERADO_INVALIDO"],
     [{ autor: " " }, "ERR_AUTOR_INVALIDO"],
     [{ cursor_visto: undefined }, "ERR_CURSOR_INVALIDO"],
     [{ cursor_visto: 999999999 }, "ERR_CURSOR_ADIANTADO"],

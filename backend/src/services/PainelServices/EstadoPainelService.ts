@@ -2,6 +2,7 @@ import PainelConexao from "../../models/PainelConexao";
 import PainelEvento from "../../models/PainelEvento";
 import Whatsapp from "../../models/Whatsapp";
 import { conexoesPainel } from "../../helpers/painelConexoes";
+import { numeroConectado } from "../../helpers/painelNumero";
 import { sessaoAberta } from "../../helpers/painelSessao";
 
 const iso = (v?: Date | string | null): string | null =>
@@ -38,6 +39,7 @@ const EstadoPainelService = async (): Promise<any[]> => {
         nome: cadastro?.name || null,
         situacao: cadastro?.status || null,
         conectada: sessaoAberta(id),
+        numero_conectado: numeroConectado(id),
         caiu_em: iso(queda?.caiuEm),
         codigo_queda: queda?.codigoQueda ?? null,
         voltou_em: iso(queda?.voltouEm),

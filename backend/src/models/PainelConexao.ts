@@ -28,6 +28,10 @@ class PainelConexao extends Model<PainelConexao> {
 
   @Column
   voltouEm: Date;
+
+  // PAINEL_DESDE da última carga do diário; nulo = ainda não carregada
+  @Column
+  cargaDesde: string;
 }
 
 export default PainelConexao;

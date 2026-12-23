@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 
-import { conexoesPainel } from "../helpers/painelConexoes";
+import { conexoesPainel, envioLigado } from "../helpers/painelConexoes";
 import { diarioPronto } from "../helpers/painelDiario";
 import { RecusaPainel, validarPedido } from "../helpers/painelPedido";
 import AcharArquivoPainelService from "../services/PainelServices/AcharArquivoPainelService";
@@ -116,11 +116,15 @@ export const estado = responder(async (_req, res) => {
     ok: true,
     agora: new Date().toISOString(),
     backend_desde: backendDesde(),
+    envio_ligado: envioLigado(),
     conexoes: await EstadoPainelService()
   });
 });
 
 export const enviar = responder(async (req, res) => {
+  if (!envioLigado()) {
+    throw new RecusaPainel(403, "ERR_ENVIO_DESLIGADO", "envio desligado");
+  }
   const pedido = validarPedido(req.body || {}, conexoesPainel());
   exigirDiario();
   res.json({ ok: true, ...(await EnviarPainelService(pedido)) });

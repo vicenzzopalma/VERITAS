@@ -1,4 +1,5 @@
 import sequelize from "../database";
+import PainelConexao from "../models/PainelConexao";
 import { logger } from "../utils/logger";
 import { conexoesPainel } from "./painelConexoes";
 
@@ -23,12 +24,81 @@ const gravar = (nova: 0 | 1): string => `
 
 const CAMPOS = ["ack", "body", "mediaUrl", "mediaType", "isDeleted", "ticketId"];
 
+const CARGA_MAXIMA_MS = 31 * 24 * 60 * 60 * 1000;
+
+// Carga inicial: mensagens gravadas desde PAINEL_DESDE (ISO com fuso) entram no diário uma
+// vez por conexão. Roda antes de o servidor abrir, então nenhuma mensagem é gravada entre a
+// criação dos gatilhos e a carga. A leitura vai pelo índice de Messages.createdAt e nunca
+// passa de 31 dias, para uma data errada não segurar a subida.
+const carregarInicio = async (conexoes: number[]): Promise<void> => {
+  const desde = (process.env.PAINEL_DESDE || "").trim();
+  // Conexão que saiu da lista perde a marca: se voltar, o período fora é recuperado.
+  await sequelize.query(
+    "UPDATE PainelConexoes SET cargaDesde = NULL WHERE whatsappId NOT IN (:conexoes)",
+    { replacements: { conexoes } }
+  );
+  if (!desde) return;
+  const inicio = /T.*(Z|[+-]\d{2}:\d{2})$/.test(desde)
+    ? Date.parse(desde)
+    : NaN;
+  if (Number.isNaN(inicio)) {
+    logger.error({
+      info: "painel: PAINEL_DESDE inválida, use data ISO com fuso; carga ignorada"
+    });
+    return;
+  }
+  const linhas = await PainelConexao.findAll({
+    where: { whatsappId: conexoes }
+  });
+  const pendentes = conexoes.filter(
+    id => !linhas.some(l => l.whatsappId === id && l.cargaDesde === desde)
+  );
+  if (!pendentes.length) return;
+
+  const comeco = Date.now();
+  const corte = new Date(Math.max(inicio, comeco - CARGA_MAXIMA_MS));
+  await sequelize.transaction(async transaction => {
+    // CROSS JOIN fixa a ordem no SQLite: primeiro Messages pela data, depois o ticket.
+    await sequelize.query(
+      `INSERT INTO PainelEventos (mensagemId, whatsappId, nova, fromMe, hora)
+       SELECT m.id, t.whatsappId, 1, COALESCE(m.fromMe, 0), m.createdAt
+         FROM Messages m CROSS JOIN Tickets t ON t.id = m.ticketId
+        WHERE m.createdAt >= :corte AND t.whatsappId IN (:pendentes)
+          AND m.id NOT IN (
+            SELECT mensagemId FROM PainelEventos
+             WHERE whatsappId IN (:pendentes) AND nova = 1)
+        ORDER BY m.createdAt`,
+      {
+        replacements: {
+          pendentes,
+          corte: `${corte.toISOString().replace("T", " ").replace("Z", "")} +00:00`
+        },
+        transaction
+      }
+    );
+    for (const whatsappId of pendentes) {
+      const linha =
+        linhas.find(l => l.whatsappId === whatsappId) ||
+        PainelConexao.build({ whatsappId, aberta: false });
+      linha.cargaDesde = desde;
+      // eslint-disable-next-line no-await-in-loop
+      await linha.save({ transaction });
+    }
+  });
+  logger.info({
+    info: "painel: carga inicial do diário concluída",
+    conexoes: pendentes,
+    ms: Date.now() - comeco
+  });
+};
+
 // Chamado na subida, depois do sync() e antes de abrir as conexões. Nunca lança: sem
 // diário as rotas do painel respondem 503 e o resto do VERITAS segue igual.
 export const prepararDiario = async (): Promise<void> => {
   pronto = false;
   if ((sequelize as any).getDialect() !== "sqlite") return;
-  const ids = conexoesPainel().join(",");
+  const conexoes = conexoesPainel();
+  const ids = conexoes.join(",");
   try {
     await sequelize.transaction(async transaction => {
       const rodar = (sql: string) => sequelize.query(sql, { transaction });
@@ -48,6 +118,17 @@ export const prepararDiario = async (): Promise<void> => {
   } catch (err) {
     logger.error({
       info: "painel: diário de mensagens não foi preparado",
+      err: String(err?.message || err).slice(0, 300)
+    });
+    return;
+  }
+  if (!pronto) return;
+  try {
+    await carregarInicio(conexoes);
+  } catch (err) {
+    // O diário segue valendo daqui para a frente; a carga tenta de novo na próxima subida.
+    logger.error({
+      info: "painel: carga inicial do diário falhou",
       err: String(err?.message || err).slice(0, 300)
     });
   }

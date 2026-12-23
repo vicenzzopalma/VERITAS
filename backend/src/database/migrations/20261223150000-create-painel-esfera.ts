@@ -56,7 +56,8 @@ module.exports = {
         },
         caiuEm: { type: DataTypes.DATE },
         codigoQueda: { type: DataTypes.INTEGER },
-        voltouEm: { type: DataTypes.DATE }
+        voltouEm: { type: DataTypes.DATE },
+        cargaDesde: { type: DataTypes.STRING }
       });
     }
   },

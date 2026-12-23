@@ -9,8 +9,10 @@ import { notHiddenMessageSql } from "../../helpers/hiddenMessages";
 import {
   digitos,
   lidLimpo,
+  mesmoTelefone,
   telefoneCanonico
 } from "../../helpers/lidConflitos";
+import { numeroConectado } from "../../helpers/painelNumero";
 import { EnvioValidado, RecusaPainel } from "../../helpers/painelPedido";
 import { sessaoAberta } from "../../helpers/painelSessao";
 import { getWbot } from "../../providers/WhatsApp/Implementations/whaileys";
@@ -134,6 +136,16 @@ const enviar = async (
     wbot = getWbot(p.whatsappId);
   } catch {
     throw conexaoFora();
+  }
+  // A conexão pode ter sido pareada com outro chip desde que o painel a conheceu.
+  const conectado = numeroConectado(p.whatsappId);
+  if (!mesmoTelefone(conectado, p.numeroEsperado)) {
+    throw new RecusaPainel(
+      409,
+      "ERR_NUMERO_DIVERGENTE",
+      "a conexão está com outro número",
+      { numero_conectado: conectado }
+    );
   }
   // O whaileys só endereça por LID quando a própria conta também tem LID.
   if (p.jid.endsWith("@lid") && !(wbot.user as any)?.lid) {
