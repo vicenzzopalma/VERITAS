@@ -3,6 +3,7 @@ import app from "./app";
 import { initIO } from "./libs/socket";
 import { logger } from "./utils/logger";
 import { initRedis } from "./libs/redisStore";
+import { prepararDiario } from "./helpers/painelDiario";
 import { StartAllWhatsAppsSessions } from "./services/WbotServices/StartAllWhatsAppsSessions";
 import sequelize from "./database";
 import User from "./models/User";
@@ -16,6 +17,7 @@ async function start() {
   try {
     await sequelize.sync();
     logger.info("Database synced successfully");
+    await prepararDiario(); // painel do Esfera (nunca lança; no-op sem PAINEL_CONEXOES)
 
     // Cria o admin padrão só em instalação nova (sem nenhum master). Assim um admin
     // apagado de propósito não volta sozinho a cada reinício.

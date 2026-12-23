@@ -85,6 +85,7 @@ import {
   registrarChatsUpdate
 } from "../../../helpers/retornoIaArquivo"; // Fase 0a do negociador
 import { registrarConexao } from "../../../helpers/retornoIaSessao"; // Fase 0a (FMEA)
+import { registrarSessaoPainel } from "../../../helpers/painelSessao"; // painel do Esfera
 import {
   handleMessage,
   handleMessageAck,
@@ -105,6 +106,12 @@ import {
   unwrapMessageContent,
   unwrapWAMessage
 } from "../../../helpers/unwrapMessageContent";
+import {
+  contextoDaResposta,
+  dadosInterativos,
+  lerResposta,
+  textoDaEnviada
+} from "../../../helpers/mensagemInterativa";
 
 type WALogger = NonNullable<Parameters<typeof makeInMemoryStore>[0]["logger"]>;
 
@@ -556,7 +563,8 @@ const getMessageBody = (rawMsg: WAMessage): string => {
       return `${gmapsUrl}|${description}`;
     }
 
-    return "";
+    // Opção tocada vira o título escolhido; botões/lista enviados viram texto.
+    return lerResposta(msg.message)?.titulo || textoDaEnviada(msg.message);
   } catch (err) {
     logger.error({ info: "Error getting message body", err });
     return "";
@@ -570,6 +578,7 @@ const getQuotedMessageId = (rawMsg: WAMessage): string | undefined => {
     msg.message?.imageMessage?.contextInfo?.stanzaId ||
     msg.message?.videoMessage?.contextInfo?.stanzaId ||
     msg.message?.documentMessage?.contextInfo?.stanzaId ||
+    contextoDaResposta(msg.message)?.stanzaId ||
     undefined;
 
   return quotedMessageId;
@@ -607,6 +616,18 @@ const parseMessageTimestamp = (ts: any): number => {
   return n < 10000000000 ? n * 1000 : n;
 };
 
+const tiposResposta = [
+  "interactiveResponseMessage",
+  "buttonsResponseMessage",
+  "listResponseMessage",
+  "templateButtonReplyMessage"
+];
+const tiposBotoesLista = [
+  "interactiveMessage",
+  "buttonsMessage",
+  "listMessage"
+];
+
 const shouldHandleMessage = (rawMsg: WAMessage): boolean => {
   // Mensagens temporárias chegam dentro de ephemeralMessage (e similares):
   // sem desembrulhar, o tipo vira "ephemeralMessage" e a mensagem era descartada.
@@ -638,12 +659,21 @@ const shouldHandleMessage = (rawMsg: WAMessage): boolean => {
     "stickerMessage",
     "locationMessage",
     "contactMessage",
-    "contactsArrayMessage"
+    "contactsArrayMessage",
+    ...tiposResposta
   ];
+  // Botões/lista só os enviados por nós (os de empresas seguem ignorados).
+  if (msg.key.fromMe) validTypes.push(...tiposBotoesLista);
 
   if (!validTypes.includes(messageType || "")) return false;
 
   const body = getMessageBody(msg);
+  if (
+    !body &&
+    [...tiposResposta, ...tiposBotoesLista].includes(messageType || "")
+  ) {
+    return false;
+  }
   if (/\u200e/.test(body[0])) return false;
 
   if (!msg.key.fromMe) return true;
@@ -652,7 +682,9 @@ const shouldHandleMessage = (rawMsg: WAMessage): boolean => {
     "locationMessage",
     "conversation",
     "extendedTextMessage",
-    "contactMessage"
+    "contactMessage",
+    ...tiposResposta,
+    ...tiposBotoesLista
   ];
 
   return hasMedia(msg) || allowedFromMeTypes.includes(messageType || "");
@@ -674,7 +706,8 @@ const convertToMessagePayload = (msg: WAMessage): MessagePayload => {
     to: toJid,
     hasQuotedMsg: Boolean(getQuotedMessageId(msg)),
     quotedMsgId: getQuotedMessageId(msg),
-    ack: fromMe ? 1 : 0
+    ack: fromMe ? 1 : 0,
+    interativo: dadosInterativos(msg.message)
   };
 };
 
@@ -723,6 +756,7 @@ const convertToContactPayload = async (
     content?.documentMessage?.contextInfo ||
     content?.audioMessage?.contextInfo ||
     content?.stickerMessage?.contextInfo ||
+    contextoDaResposta(content) ||
     undefined) as ExtendedContext | undefined;
 
   let resolvedJid = jid || "";
@@ -1671,6 +1705,8 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
     // Fase 0a do negociador (FMEA): estado da sessão com hora, por conexão coberta
     // (no-op com RETORNO_IA_SESSAO_CONEXOES vazia). Nunca lança.
     registrarConexao(sessionId, update);
+    // Queda e volta para o painel do Esfera (no-op com PAINEL_CONEXOES vazia). Nunca lança.
+    registrarSessaoPainel(sessionId, update);
 
     // Estado da conexão da Marcela ao robô dela (no-op sem env).
     if (connection && marcelaConexoes().has(sessionId)) {

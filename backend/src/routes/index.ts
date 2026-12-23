@@ -13,6 +13,7 @@ import quickAnswerRoutes from "./quickAnswerRoutes";
 import apiRoutes from "./apiRoutes";
 import marcelaRoutes from "./marcelaRoutes";
 import retornoIaRoutes from "./retornoIaRoutes";
+import painelRoutes from "./painelRoutes";
 import historyRecoveryRoutes from "./historyRecoveryRoutes";
 import auditRoutes from "./auditRoutes";
 import dashboardRoutes from "./dashboardRoutes";
@@ -41,6 +42,7 @@ routes.use(quickAnswerRoutes);
 routes.use("/api/messages", apiRoutes);
 routes.use(marcelaRoutes);
 routes.use(retornoIaRoutes);
+routes.use(painelRoutes);
 routes.use(historyRecoveryRoutes);
 
 export default routes;
