@@ -3,13 +3,19 @@ import { AnyMessageContent, MiscMessageGenerationOptions } from "whaileys";
 
 import { getWbot, loggerWhaileys } from "../providers/WhatsApp/Implementations/whaileys"; // Item #21
 import { marcelaConexoes } from "../helpers/marcelaTap";
+import {
+  montarInterativo,
+  Opcao,
+  Secao,
+  validarInterativo
+} from "../helpers/mensagemInterativa";
 import { logger } from "../utils/logger";
 
 // Envio pela conexão da Marcela (MARCELA_WHATSAPP_ID) direto no socket do
 // Baileys. Não cria Contact/Ticket/Message: o CRM continua ignorando essa
 // conversa, que é tratada pelo robô.
 
-type Tipo = "texto" | "documento" | "reagir";
+type Tipo = "texto" | "documento" | "reagir" | "botoes" | "lista";
 
 interface SendBody {
   tipo?: Tipo;
@@ -23,9 +29,15 @@ interface SendBody {
   texto_citado?: string;
   emoji?: string;
   instancia?: string;
+  // botoes: texto, rodape?, opcoes (até 3, id e titulo)
+  // lista: texto, rodape?, botao (título do botão), secoes (titulo, opcoes com descricao?)
+  rodape?: string;
+  opcoes?: Opcao[];
+  botao?: string;
+  secoes?: Secao[];
 }
 
-const TIPOS: Tipo[] = ["texto", "documento", "reagir"];
+const TIPOS: Tipo[] = ["texto", "documento", "reagir", "botoes", "lista"];
 const MAX_DELAY_MS = 8000;
 
 const sleep = (ms: number): Promise<void> =>
@@ -41,7 +53,7 @@ const validate = (body: SendBody): string | null => {
     return "numero obrigatório";
   }
   if (!body.tipo || !TIPOS.includes(body.tipo)) {
-    return "tipo deve ser texto, documento ou reagir";
+    return "tipo deve ser texto, documento, reagir, botoes ou lista";
   }
   if (body.tipo === "texto" && typeof body.texto !== "string") {
     return "texto obrigatório";
@@ -51,6 +63,9 @@ const validate = (body: SendBody): string | null => {
   }
   if (body.tipo === "reagir" && (!body.mensagem_id || body.emoji === undefined)) {
     return "mensagem_id e emoji obrigatórios";
+  }
+  if (body.tipo === "botoes" || body.tipo === "lista") {
+    return validarInterativo(body);
   }
   return null;
 };
@@ -101,11 +116,14 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
 
     let content: AnyMessageContent;
 
-    if (tipo === "texto") {
+    if (tipo === "texto" || tipo === "botoes" || tipo === "lista") {
       await wbot.sendPresenceUpdate("composing", jid);
       const delay = Math.min(Number(body.delay) || 0, MAX_DELAY_MS);
       if (delay > 0) await sleep(delay);
-      content = { text: body.texto as string };
+      content =
+        tipo === "texto"
+          ? { text: body.texto as string }
+          : montarInterativo(body);
     } else if (tipo === "documento") {
       content = {
         document: Buffer.from(body.base64 as string, "base64"),
