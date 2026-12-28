@@ -79,8 +79,26 @@ function sendCompressed(req, res, filePath, contentType, cacheControl) {
     }
 }
 
+// As rotas do painel do Esfera só existem dentro da VPS (porta do backend, direto).
+// Por aqui o backend veria 127.0.0.1, então o caminho é recusado em qualquer forma que o
+// Express ainda reconheça: maiúsculas, barra invertida, URL absoluta ou codificada.
+function isPainelInterno(reqUrl) {
+    let caminho = reqUrl.split("?")[0];
+    try {
+        caminho = decodeURIComponent(caminho);
+    } catch {
+        // Codificação inválida: confere o texto como veio.
+    }
+    return /[\\/]internal[\\/]+painel/i.test(caminho);
+}
+
 const server = http.createServer((req, res) => {
     const parsedUrl = req.url.split("?")[0];
+
+    if (isPainelInterno(req.url)) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: "Não encontrado" }));
+    }
 
     // Rotas Executivas do Relatório & Dashboard
     if (parsedUrl === "/dashboard" || parsedUrl === "/dashboard.html" || parsedUrl === "/dashboard_veritas.html") {

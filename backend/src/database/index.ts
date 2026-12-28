@@ -17,6 +17,9 @@ import UserSectorPermission from "../models/UserSectorPermission";
 import AuditSendLog from "../models/AuditSendLog";
 import HiddenMessage from "../models/HiddenMessage";
 import MessageInteraction from "../models/MessageInteraction";
+import PainelConexao from "../models/PainelConexao";
+import PainelEnvio from "../models/PainelEnvio";
+import PainelEvento from "../models/PainelEvento";
 import SharedConversationLink from "../models/SharedConversationLink";
 import SharedConversationAccess from "../models/SharedConversationAccess";
 
@@ -44,6 +47,9 @@ const models = [
   AuditSendLog,
   HiddenMessage,
   MessageInteraction,
+  PainelConexao,
+  PainelEnvio,
+  PainelEvento,
   SharedConversationLink,
   SharedConversationAccess
 ];

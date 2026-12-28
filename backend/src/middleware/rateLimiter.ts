@@ -23,6 +23,8 @@ export const globalLimiter = rateLimit({
   max: 600,
   standardHeaders: true,
   legacyHeaders: false,
+  // O painel do Esfera tem cota própria (middleware/isPainel.ts).
+  skip: (req: Request) => req.path.startsWith("/internal/painel/"),
   keyGenerator: (req: Request) => getClientIp(req),
   message: {
     error: "Muitas requisições originadas deste IP. Por favor, tente novamente em instantes."
