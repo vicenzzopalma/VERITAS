@@ -1,7 +1,12 @@
 import { Request, Response, NextFunction } from "express";
 
 import AppError from "../errors/AppError";
-import ListSettingByValueService from "../services/SettingServices/ListSettingByValueService";
+import CheckSettings from "../helpers/CheckSettings";
+import { tokenMatches } from "./isMarcelaInternal";
+
+const API_TOKEN_KEY = "userApiToken";
+// O seed grava um UUID (36 caracteres).
+const MIN_TOKEN_LENGTH = 32;
 
 const isAuthApi = async (
   req: Request,
@@ -17,12 +22,14 @@ const isAuthApi = async (
   const [, token] = authHeader.split(" ");
 
   try {
-    const getToken = await ListSettingByValueService(token);
-    if (!getToken) {
-      throw new AppError("ERR_SESSION_EXPIRED", 401);
-    }
+    // Busca sempre pela chave da API, nunca pelo valor recebido.
+    const expected = await CheckSettings(API_TOKEN_KEY);
 
-    if (getToken.value !== token) {
+    if (
+      !expected ||
+      expected.length < MIN_TOKEN_LENGTH ||
+      !tokenMatches(token, expected)
+    ) {
       throw new AppError("ERR_SESSION_EXPIRED", 401);
     }
   } catch (err) {
