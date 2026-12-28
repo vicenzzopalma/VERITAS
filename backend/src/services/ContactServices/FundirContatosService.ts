@@ -265,10 +265,15 @@ const avisarOQueJuntaria = async (
     contatoFica: destino.id,
     conversasMudariamDeContato: daOrigem.map(t => t.id),
     conversasSeriamJuntadas: daOrigem
-      .filter(t =>
-        tickets.some(
-          o => o.contactId === destino.id && o.whatsappId === t.whatsappId
-        )
+      .filter(
+        t =>
+          t.whatsappId &&
+          tickets.some(
+            o =>
+              o.whatsappId === t.whatsappId &&
+              // Repetida com o outro contato ou com outra conversa do próprio.
+              (o.contactId === destino.id || o.id < t.id)
+          )
       )
       .map(t => t.id),
     paresAcumulados: avisados.size

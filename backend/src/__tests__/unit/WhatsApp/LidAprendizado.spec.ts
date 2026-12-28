@@ -287,6 +287,8 @@ describe("aprendizado do par LID e telefone (banco em memória)", () => {
   it("desligada (padrão): guarda o par, não move nada e só registra ids e contagem", async () => {
     delete process.env.VERITAS_LID_JUNTAR;
     const { real, so, nova } = await cenarioCompleto();
+    const x = await conversa(so.id, { whatsappId: 2, status: "closed" });
+    const y = await conversa(so.id, { whatsappId: 2, status: "closed" });
     const antes = await foto();
     (logger.info as jest.Mock).mockClear();
 
@@ -310,8 +312,8 @@ describe("aprendizado do par LID e telefone (banco em memória)", () => {
     expect(avisos[0][0]).toMatchObject({
       contatoSai: so.id,
       contatoFica: real.id,
-      conversasMudariamDeContato: [nova.id],
-      conversasSeriamJuntadas: [nova.id]
+      conversasMudariamDeContato: [nova.id, x.id, y.id],
+      conversasSeriamJuntadas: [nova.id, y.id]
     });
     expect(JSON.stringify(avisos)).not.toMatch(new RegExp(`${TEL}|${LID}|Aspas|Zeca`));
   });
