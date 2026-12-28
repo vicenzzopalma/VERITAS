@@ -61,16 +61,47 @@ describe("endereço de envio do contato", () => {
     ["LID curto igual ao number", { number: "1234567890123", lid: "1234567890123@lid" }, "1234567890123@lid"],
     ["telefone sem LID", { number: FONE, lid: null }, `${FONE}@s.whatsapp.net`],
     ["telefone com LID", { number: FONE, lid: `${LID15}@lid` }, `${FONE}@s.whatsapp.net`],
-    ["telefone com nono dígito", { number: "5547999990000", lid: "" }, "5547999990000@s.whatsapp.net"]
+    ["telefone com nono dígito", { number: "5547999990000", lid: "" }, "5547999990000@s.whatsapp.net"],
+    // /api/messages/send gravava o jid do telefone em Contacts.lid (28/12).
+    ["telefone com LID falso", { number: FONE, lid: `${FONE}@s.whatsapp.net@lid` }, `${FONE}@s.whatsapp.net`],
+    ["telefone com jid no campo LID", { number: FONE, lid: `${FONE}@s.whatsapp.net` }, `${FONE}@s.whatsapp.net`],
+    ["LID só em number, campo LID malformado", { number: LID15, lid: "x@lid" }, `${LID15}@lid`]
   ])("%s", async (_nome, contato, esperado) => {
     await SendWhatsAppMessage({ body: "x", ticket: ticket(contato) });
     expect(mockSend.mock.calls[0][0]).toBe(167);
     expect(normalizeJid(mockSend.mock.calls[0][1])).toBe(esperado);
   });
 
-  // ShowTicketService carrega o contato sem a coluna lid.
-  it("contato carregado sem lid ainda sai para @lid", () => {
-    expect(jidDoContato({ number: LID14 })).toBe(`${LID14}@lid`);
+  // Uns 4% dos LIDs têm menos de 14 dígitos: sem a coluna lid parecem telefone.
+  it("o ticket do atendimento carrega o lid do contato", () => {
+    const servico = fs.readFileSync(
+      path.join(__dirname, "../../../services/TicketServices/ShowTicketService.ts"),
+      "utf8"
+    );
+    const contato = /as: "contact",\s*attributes: \[([^\]]*)\]/.exec(servico);
+    expect(contato![1]).toContain('"lid"');
+  });
+
+  it("áudio e legenda saem para o mesmo endereço", async () => {
+    const unlink = jest.spyOn(fs, "unlinkSync").mockImplementation(() => undefined);
+    await SendWhatsAppMedia({
+      ticket: ticket({ number: LID14, lid: `${LID14}@lid`, name: "x" }),
+      body: "legenda",
+      media: { filename: "a.ogg", mimetype: "audio/ogg", path: "a" } as any
+    });
+    await SendWhatsAppMedia({
+      ticket: ticket({ number: FONE, lid: `${LID14}@lid`, name: "x" }),
+      media: { filename: "a.ogg", mimetype: "audio/ogg", path: "a" } as any
+    });
+    unlink.mockRestore();
+    expect(normalizeJid(mockMedia.mock.calls[0][1])).toBe(`${LID14}@lid`);
+    expect(normalizeJid(mockMedia.mock.calls[1][1])).toBe(`${FONE}@s.whatsapp.net`);
+  });
+
+  it("todo envio do provedor passa antes pelo preparo do @lid", () => {
+    const envios = fonte.match(/.*\r?\n.*await wbot\.sendMessage\(/g) || [];
+    expect(envios).toHaveLength(3);
+    envios.forEach(e => expect(e).toContain("await conferirEnvioLid(wbot, "));
   });
 
   it("grupo continua em @g.us", () => {

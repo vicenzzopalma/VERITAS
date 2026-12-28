@@ -71,6 +71,7 @@ import {
 } from "../types";
 import { WhatsappProvider } from "../whatsappProvider";
 import { sleep } from "../../../utils/sleep";
+import { conferirEnvioLid } from "../../../helpers/contactJid";
 import {
   attachOfflineQueueDrainer,
   createLimiter,
@@ -2459,6 +2460,7 @@ const sendMessage = async (
 
   let sentMsg: proto.WebMessageInfo | undefined;
   try {
+    await conferirEnvioLid(wbot, toJid);
     sentMsg = await wbot.sendMessage(toJid, messageContent);
   } catch (sendErr) {
     await handleFatalSessionError(sessionId, sendErr);
@@ -2564,6 +2566,7 @@ const sendMedia = async (
 
   let sent: proto.WebMessageInfo | undefined;
   try {
+    await conferirEnvioLid(wbot, toJid);
     sent = await wbot.sendMessage(toJid, message);
   } catch (mediaErr) {
     await handleFatalSessionError(sessionId, mediaErr);
@@ -2617,6 +2620,7 @@ const deleteMessage = async (
     fromMe
   };
 
+  await conferirEnvioLid(wbot, normalizedChatId);
   await wbot.sendMessage(normalizedChatId, { delete: key });
 };
 

@@ -22,6 +22,11 @@ export const lidLimpo = (v?: string | null): string => {
   return d.length >= 14 ? d : "";
 };
 
+// Dígitos do LID só quando o valor tem forma de LID ("123", "123@lid" ou "123:4@lid").
+// Jid de telefone ("55...@s.whatsapp.net", com ou sem "@lid" no fim) devolve "".
+export const lidValido = (v?: string | null): string =>
+  /^\d+(:\d+)?(@lid)?$/.test(String(v || "")) ? digitos(v) : "";
+
 export const telefoneReal = (v?: string | null): string => {
   const d = digitos(v);
   return d.length >= 10 && d.length <= 13 ? d : "";
