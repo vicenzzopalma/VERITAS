@@ -40,7 +40,9 @@ const createContact = async (
 
   const profilePicUrl = await GetProfilePicUrl(validNumber);
 
-  const number = validNumber;
+  // checkNumber devolve o jid ("55...@s.whatsapp.net"): o contato guarda só os dígitos, senão
+  // o jid ia parar no nome e no lid do contato.
+  const number = String(validNumber).split("@")[0];
 
   const contactData = {
     name: `${number}`,

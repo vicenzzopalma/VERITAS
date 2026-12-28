@@ -12,6 +12,7 @@ import {
 } from "../WbotServices/LidResolutionService";
 import {
   lidLimpo,
+  lidValido,
   mesmoTelefone,
   registrarConflito,
   telefoneReal,
@@ -32,11 +33,6 @@ interface Request {
   profilePicUrl?: string;
   extraInfo?: ExtraInfo[];
 }
-
-const extractBaseLid = (val?: string) => {
-  if (!val) return "";
-  return val.split("@")[0].split(":")[0].replace(/\D/g, "");
-};
 
 const isRealName = (name?: string, number?: string, lid?: string): boolean => {
   if (!name || !name.trim()) return false;
@@ -66,7 +62,7 @@ const emitContact = (action: "update" | "create", contact: Contact) => {
 const CreateOrUpdateContactService = async ({
   name,
   number: rawNumber,
-  lid,
+  lid: rawLid,
   profilePicUrl,
   isGroup,
   email = "",
@@ -80,10 +76,13 @@ const CreateOrUpdateContactService = async ({
     rawNumber.replace(/\D/g, "").length >= 16
   );
 
+  // Só aceita LID com forma de LID: jid de telefone nunca vai para Contacts.lid.
+  const lid = lidValido(rawLid) ? rawLid : undefined;
+
   let number = isActuallyGroup ? rawNumber.replace(/[^0-9]/g, "") : rawNumber.replace(/[^0-9]/g, "");
   if (!number && !lid) throw new Error("Either number or lid must be provided");
 
-  const baseLid = isActuallyGroup ? "" : (extractBaseLid(lid) || (rawNumber && rawNumber.length >= 14 ? rawNumber : ""));
+  const baseLid = isActuallyGroup ? "" : (lidValido(lid) || lidLimpo(lidValido(rawNumber)));
 
   // Se o número recebido for um LID (>= 14 dígitos e não é grupo), tenta resolver para telefone real
   if (!isActuallyGroup && number && number.length >= 14) {
@@ -170,7 +169,7 @@ const CreateOrUpdateContactService = async ({
 
     await targetContact.update({
       name: bestName,
-      lid: sourceContact.lid || (baseLid ? `${baseLid}@lid` : targetContact.lid),
+      lid: (lidValido(sourceContact.lid) && sourceContact.lid) || (baseLid ? `${baseLid}@lid` : targetContact.lid),
       profilePicUrl: profilePicUrl || targetContact.profilePicUrl || sourceContact.profilePicUrl
     });
 

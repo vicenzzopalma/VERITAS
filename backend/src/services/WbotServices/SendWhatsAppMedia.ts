@@ -2,6 +2,7 @@ import fs from "fs";
 import AppError from "../../errors/AppError";
 import Ticket from "../../models/Ticket";
 import { whatsappProvider, ProviderMessage } from "../../providers/WhatsApp";
+import { jidDoContato } from "../../helpers/contactJid";
 
 import formatBody from "../../helpers/Mustache";
 
@@ -21,7 +22,7 @@ const SendWhatsAppMedia = async ({
       throw new AppError("ERR_TICKET_NO_WHATSAPP");
     }
 
-    const chatId = `${ticket.contact.number}@${ticket.isGroup ? "g" : "c"}.us`;
+    const chatId = jidDoContato(ticket.contact, ticket.isGroup);
 
     const hasBody = body
       ? formatBody(body as string, ticket.contact)

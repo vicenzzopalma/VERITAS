@@ -15,7 +15,7 @@ const ShowTicketService = async (
       {
         model: Contact,
         as: "contact",
-        attributes: ["id", "name", "number", "profilePicUrl"],
+        attributes: ["id", "name", "number", "lid", "profilePicUrl"],
         include: ["extraInfo"]
       },
       {
