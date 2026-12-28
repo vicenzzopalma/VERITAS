@@ -1,8 +1,11 @@
 import AppError from "../../errors/AppError";
 import GetDefaultWhatsApp from "../../helpers/GetDefaultWhatsApp";
+import { lidConhecido } from "../../helpers/lidConhecido";
 import { whatsappProvider } from "../../providers/WhatsApp";
 
 const CheckIsValidContact = async (number: string): Promise<void> => {
+  if (await lidConhecido(number)) return;
+
   const defaultWhatsapp = await GetDefaultWhatsApp();
 
   try {

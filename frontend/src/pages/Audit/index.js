@@ -84,6 +84,8 @@ import MediaViewerModal from "../../components/MediaViewerModal";
 import AuditComposer, { useAuditSendStatus, AuditComposerBlocked } from "../../components/AuditComposer";
 import ReplyIcon from "@material-ui/icons/Reply";
 import LinkIcon from "@material-ui/icons/Link";
+import ErrorOutlineIcon from "@material-ui/icons/ErrorOutline";
+import { envioRecusado } from "../../helpers/envioRecusado";
 import ShareConversationModal, { canShareConversation } from "../../components/ShareConversationModal";
 import ContactDrawer from "../../components/ContactDrawer";
 import { getContactDisplayName, formatPhoneNumber, isPendingResolution, PENDING_TOOLTIP } from "../../helpers/contactHelper";
@@ -3238,7 +3240,11 @@ const Audit = () => {
                         )}
                         {isOp && (
                           <span style={{ display: "inline-flex" }}>
-                            {message.ack === 3 ? (
+                            {envioRecusado(message.ack) ? (
+                              <Tooltip title={envioRecusado(message.ack)}>
+                                <ErrorOutlineIcon color="error" titleAccess={envioRecusado(message.ack)} />
+                              </Tooltip>
+                            ) : message.ack === 3 ? (
                               <DoneAllIcon className={classes.ackRead} />
                             ) : message.ack === 2 ? (
                               <DoneAllIcon />

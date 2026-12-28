@@ -12,6 +12,7 @@ import CheckContactNumber from "../services/WbotServices/CheckNumber";
 import CheckIsValidContact from "../services/WbotServices/CheckIsValidContact";
 import GetProfilePicUrl from "../services/WbotServices/GetProfilePicUrl";
 import AppError from "../errors/AppError";
+import { jidDoContato } from "../helpers/contactJid";
 import GetContactService from "../services/ContactServices/GetContactService";
 
 type IndexQuery = {
@@ -132,9 +133,13 @@ export const update = async (
     throw new AppError(err.message);
   }
 
-  await CheckIsValidContact(contactData.number);
-
   const { contactId } = req.params;
+
+  // Contato só com LID não tem telefone para verificar: dá para editar nome e e-mail.
+  const atual = await ShowContactService(contactId);
+  const mesmoLid =
+    contactData.number === atual.number && jidDoContato(atual).endsWith("@lid");
+  if (!mesmoLid) await CheckIsValidContact(contactData.number);
 
   const contact = await UpdateContactService({ contactData, contactId });
 
