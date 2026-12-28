@@ -7,6 +7,7 @@ import { Op } from "sequelize";
 import { getIO } from "../libs/socket";
 import { logger } from "../utils/logger";
 import { debounce } from "../helpers/Debounce";
+import { DadosInterativos } from "../helpers/mensagemInterativa";
 import formatBody from "../helpers/Mustache";
 
 import Contact from "../models/Contact";
@@ -14,6 +15,7 @@ import Ticket from "../models/Ticket";
 import Message from "../models/Message";
 
 import CreateMessageService from "../services/MessageServices/CreateMessageService";
+import SaveMessageInteractionService from "../services/MessageServices/SaveMessageInteractionService";
 import CreateOrUpdateContactService from "../services/ContactServices/CreateOrUpdateContactService";
 import FindOrCreateTicketService from "../services/TicketServices/FindOrCreateTicketService";
 import ShowWhatsAppService from "../services/WhatsappService/ShowWhatsAppService";
@@ -47,6 +49,7 @@ export interface MessagePayload {
   mediaUrl?: string;
   mediaType?: string;
   ack?: MessageAck;
+  interativo?: DadosInterativos;
 }
 
 export interface MediaPayload {
@@ -352,7 +355,12 @@ export const handleMessage = async (
       await ticket.update({ lastMessage: lastMessageText });
     }
 
-    await CreateMessageService({ messageData });
+    const savedMessage = await CreateMessageService({ messageData });
+    await SaveMessageInteractionService(
+      savedMessage.id,
+      ticket.id,
+      processedMessage.interativo
+    );
 
     await processVcardMessage(processedMessage);
 

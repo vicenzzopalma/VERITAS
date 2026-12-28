@@ -16,6 +16,7 @@ import Sector from "../models/Sector";
 import UserSectorPermission from "../models/UserSectorPermission";
 import AuditSendLog from "../models/AuditSendLog";
 import HiddenMessage from "../models/HiddenMessage";
+import MessageInteraction from "../models/MessageInteraction";
 import SharedConversationLink from "../models/SharedConversationLink";
 import SharedConversationAccess from "../models/SharedConversationAccess";
 
@@ -42,6 +43,7 @@ const models = [
   UserSectorPermission,
   AuditSendLog,
   HiddenMessage,
+  MessageInteraction,
   SharedConversationLink,
   SharedConversationAccess
 ];
