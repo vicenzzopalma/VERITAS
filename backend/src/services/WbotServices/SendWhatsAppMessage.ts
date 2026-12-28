@@ -2,6 +2,7 @@ import AppError from "../../errors/AppError";
 import Message from "../../models/Message";
 import Ticket from "../../models/Ticket";
 import { whatsappProvider, ProviderMessage } from "../../providers/WhatsApp";
+import { jidDoContato } from "../../helpers/contactJid";
 
 import formatBody from "../../helpers/Mustache";
 
@@ -20,7 +21,7 @@ const SendWhatsAppMessage = async ({
     throw new AppError("ERR_TICKET_NO_WHATSAPP");
   }
 
-  const chatId = `${ticket.contact.number}@${ticket.isGroup ? "g" : "c"}.us`;
+  const chatId = jidDoContato(ticket.contact, ticket.isGroup);
 
   try {
     const sentMessage = await whatsappProvider.sendMessage(
