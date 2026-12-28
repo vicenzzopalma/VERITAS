@@ -11,10 +11,12 @@ jest.mock("../../../utils/logger", () => ({
 import {
   analisarLids,
   conflitosRegistrados,
+  lidDoCampo,
   lidLimpo,
   mesmoTelefone,
   registrarConflito,
   telefoneCanonico,
+  telefoneReal,
   travaConflitoLigada,
   _resetConflitosParaTestes
 } from "../../../helpers/lidConflitos";
@@ -29,10 +31,25 @@ describe("lidConflitos", () => {
     delete process.env.VERITAS_LID_CONFLITO_TRAVA;
   });
 
-  it("trava desligada por padrão", () => {
-    expect(travaConflitoLigada()).toBe(false);
-    process.env.VERITAS_LID_CONFLITO_TRAVA = "1";
+  it("trava ligada por padrão; só 0 desliga", () => {
     expect(travaConflitoLigada()).toBe(true);
+    process.env.VERITAS_LID_CONFLITO_TRAVA = "0";
+    expect(travaConflitoLigada()).toBe(false);
+  });
+
+  it("LID curto só é LID com o sufixo, e nunca vira telefone", () => {
+    expect(lidLimpo("1234567890123@lid")).toBe("1234567890123");
+    expect(lidLimpo("1234567890123")).toBe("");
+    expect(telefoneReal("1234567890123@lid")).toBe("");
+    // campo estragado (telefone com @lid no fim) não conta como outro LID
+    expect(lidDoCampo("5500900000001@s.whatsapp.net@lid")).toBe("");
+    expect(lidDoCampo("1234567890123")).toBe("1234567890123");
+    const [r] = analisarLids(
+      ["1234567890123@lid"],
+      [],
+      [{ id: 1, number: "1234567890123", lid: "1234567890123@lid" }]
+    );
+    expect(r).toMatchObject({ telefone: null, conflito: false });
   });
 
   it("normaliza LID e telefone; 9º dígito e 55 não viram conflito", () => {

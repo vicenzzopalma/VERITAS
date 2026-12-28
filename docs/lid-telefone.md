@@ -1,0 +1,43 @@
+# LID e telefone: como o VERITAS aprende o par
+
+O WhatsApp passou a identificar pessoas por LID (`...@lid`). O telefone só aparece em alguns pontos do protocolo. O VERITAS guarda o par em `LidMappings` sempre que ele passa e completa o contato que só tinha LID.
+
+## Regras
+
+- O que decide se é LID ou telefone é o **sufixo do JID**, nunca a quantidade de dígitos. Há LID com 11, 12 e 13 dígitos.
+- LID e telefone vêm sempre do **mesmo papel** (remetente, participante ou destinatário).
+- O par é da pessoa, não da conexão: o que uma conexão aprende serve para todas.
+- Em conflito, nada é trocado: fica o que já estava, e o caso vai para o log (`lid conflito`).
+
+## De onde vem o par (whaileys 6.5.1)
+
+| Origem | A biblioteca entrega? | O VERITAS lê em |
+|---|---|---|
+| `sender_pn/lid`, `participant_pn/lid`, `peer_recipient_pn/lid` da mensagem | sim, na chave | `ladosDaChave`, `paresDoNo` |
+| `recipient_pn/lid` da mensagem e do recibo | não | nó bruto, `paresDoNo` |
+| Participante de grupo (`jid` + `phone_number`) | só no retorno do grupo | nó bruto |
+| Resposta do usync no envio e no `onWhatsApp` (telefone para LID) | parcial | nó bruto |
+| `phoneNumberToLidMappings` do histórico | descarta | `proto.HistorySync.decode` |
+| `pnJid`/`lidJid` da conversa e `userReceipt` da enviada, no histórico | não vira par | `proto.HistorySync.decode` |
+| `contactAction.lidJid` e `pnForLidChatAction` (contatos do celular) | descarta | `proto.SyncActionData.decode` |
+| `pn_jid` na consulta por LID | não | nó bruto, depois de `perguntarTelefone` |
+
+## Quando o telefone não aparece
+
+A consulta de LID para telefone só responde quando a pessoa compartilhou o número (Baileys, PR 3274). Sem isso o contato continua só com LID, e a resposta sai pelo próprio `@lid`.
+
+A consulta é feita só para quem acabou de escrever: uma vez por LID a cada 7 dias, no máximo uma a cada 30 s e 20 por dia em cada conexão. Não use como varredura: consulta em massa pode bloquear o número.
+
+## Token do contato
+
+O WhatsApp entrega um token por contato (`contacts-tc-token`), e enviar sem ele aumenta a chance de recusa (463). A whaileys 6.5.1 grava pela origem da notificação e procura pelo destino do envio. `TokenContatoService` procura também pela outra forma do mesmo contato, usando só `LidMappings`, e guarda os tokens que vêm nas conversas do histórico. Token vencido (cerca de 28 dias) ou telefone com dois LIDs: segue sem token, como antes.
+
+## Variáveis
+
+| Variável | Padrão | Efeito |
+|---|---|---|
+| `VERITAS_LID_APRENDER` | ligado | `0` desliga a escuta, o completar em segundo plano, a pergunta e a busca do token |
+| `VERITAS_LID_PERGUNTAR` | ligado | `0` desliga só a pergunta ao servidor |
+| `VERITAS_LID_CONFLITO_TRAVA` | ligado | `0` volta a fundir e sobrescrever em conflito |
+
+O log `[LID] pares aprendidos (acumulado)` traz as contagens por origem, sem LID nem telefone.
