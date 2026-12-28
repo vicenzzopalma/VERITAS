@@ -27,6 +27,13 @@ const TAGS = ["message", "receipt", "notification", "call", "iq"];
 
 const ligado = (): boolean => process.env.VERITAS_LID_APRENDER !== "0";
 
+// A whaileys 6.5.1 aceita aviso de histórico de qualquer remetente (GHSA-qvv5-jq5g-4cgg) e não
+// diz de quem veio. Um histórico falso plantaria o par LID e telefone de outra pessoa, e a
+// resposta ao cliente sairia para o telefone errado. Por isso pares e tokens do histórico só
+// valem com VERITAS_LID_HISTORICO=1, para ligar depois que a biblioteca recusar aviso de fora.
+export const historicoConfiavel = (): boolean =>
+  ligado() && process.env.VERITAS_LID_HISTORICO === "1";
+
 const pausa = (): Promise<void> => new Promise(r => setImmediate(r));
 
 // Contagem por origem para o log. Sem LID nem telefone.
@@ -132,14 +139,15 @@ export const paresPendentes = (): Promise<void> => fila;
 const observarDecode = (
   tipo: any,
   extrair: (mensagem: any) => ParLid[],
-  origem: string
+  origem: string,
+  aceita: () => boolean
 ): void => {
   if (!tipo || typeof tipo.decode !== "function" || tipo.decode.observado) return;
   const original = tipo.decode;
   const observado: any = function decode(this: any, ...args: any[]) {
     const mensagem = original.apply(this, args);
     try {
-      if (ligado()) enfileirar(extrair(mensagem), origem);
+      if (aceita()) enfileirar(extrair(mensagem), origem);
     } catch (err) {
       logger.debug({ info: "[LID] par não lido", origem, err });
     }
@@ -151,8 +159,19 @@ const observarDecode = (
 };
 
 export const observarHistoricoEContatos = (): void => {
-  observarDecode((proto as any)?.HistorySync, paresDoHistorico, "historico");
-  observarDecode((proto as any)?.SyncActionData, paresDaAcao, "contatosDoCelular");
+  observarDecode(
+    (proto as any)?.HistorySync,
+    paresDoHistorico,
+    "historico",
+    historicoConfiavel
+  );
+  // Contatos do celular vêm cifrados pela própria conta: outra pessoa não consegue forjar.
+  observarDecode(
+    (proto as any)?.SyncActionData,
+    paresDaAcao,
+    "contatosDoCelular",
+    ligado
+  );
 };
 
 export const ligarAprendizado = (wbot: any, sessionId: number): void => {

@@ -22,6 +22,10 @@ O WhatsApp passou a identificar pessoas por LID (`...@lid`). O telefone só apar
 | `contactAction.lidJid` e `pnForLidChatAction` (contatos do celular) | descarta | `proto.SyncActionData.decode` |
 | `pn_jid` na consulta por LID | não | nó bruto, depois de `perguntarTelefone` |
 
+## Histórico: desligado por padrão
+
+A whaileys 6.5.1 aceita aviso de histórico de qualquer remetente ([GHSA-qvv5-jq5g-4cgg](https://github.com/WhiskeySockets/Baileys/security/advisories/GHSA-qvv5-jq5g-4cgg)) e não informa de quem veio. Um histórico falso poderia ligar o LID de um cliente ao telefone de outra pessoa. Por isso pares e tokens do histórico só são usados com `VERITAS_LID_HISTORICO=1`. Ligue só depois que a biblioteca recusar aviso que não seja do próprio número. As outras fontes não dependem disso: vêm dos atributos que o servidor põe na mensagem ou de dados cifrados pela própria conta.
+
 ## Quando o telefone não aparece
 
 A consulta de LID para telefone só responde quando a pessoa compartilhou o número (Baileys, PR 3274). Sem isso o contato continua só com LID, e a resposta sai pelo próprio `@lid`.
@@ -30,7 +34,7 @@ A consulta é feita só para quem acabou de escrever: uma vez por LID a cada 7 d
 
 ## Token do contato
 
-O WhatsApp entrega um token por contato (`contacts-tc-token`), e enviar sem ele aumenta a chance de recusa (463). A whaileys 6.5.1 grava pela origem da notificação e procura pelo destino do envio. `TokenContatoService` procura também pela outra forma do mesmo contato, usando só `LidMappings`, e guarda os tokens que vêm nas conversas do histórico. Token vencido (cerca de 28 dias) ou telefone com dois LIDs: segue sem token, como antes.
+O WhatsApp entrega um token por contato (`contacts-tc-token`), e enviar sem ele aumenta a chance de recusa (463). A whaileys 6.5.1 grava pela origem da notificação e procura pelo destino do envio. `TokenContatoService` procura também pela outra forma do mesmo contato, usando só `LidMappings`, e com `VERITAS_LID_HISTORICO=1` guarda os tokens que vêm nas conversas do histórico. Token vencido (cerca de 28 dias) ou telefone com dois LIDs: segue sem token, como antes.
 
 ## Variáveis
 
@@ -38,6 +42,7 @@ O WhatsApp entrega um token por contato (`contacts-tc-token`), e enviar sem ele 
 |---|---|---|
 | `VERITAS_LID_APRENDER` | ligado | `0` desliga a escuta, o completar em segundo plano, a pergunta e a busca do token |
 | `VERITAS_LID_PERGUNTAR` | ligado | `0` desliga só a pergunta ao servidor |
+| `VERITAS_LID_HISTORICO` | desligado | `1` usa pares e tokens do histórico (ver acima) |
 | `VERITAS_LID_CONFLITO_TRAVA` | ligado | `0` volta a fundir e sobrescrever em conflito |
 
 O log `[LID] pares aprendidos (acumulado)` traz as contagens por origem, sem LID nem telefone.

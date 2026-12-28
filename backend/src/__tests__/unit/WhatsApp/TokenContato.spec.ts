@@ -4,6 +4,9 @@ jest.mock("../../../models/LidMapping", () => ({
   __esModule: true,
   default: { findAll: (...a: any[]) => mockFindAll(...a) }
 }));
+jest.mock("../../../services/WbotServices/LidAprendizadoService", () => ({
+  historicoConfiavel: () => process.env.VERITAS_LID_HISTORICO === "1"
+}));
 jest.mock("../../../services/WbotServices/LidResolutionService", () => ({
   resolveLidToPhoneNumber: (...a: any[]) => mockResolver(...a)
 }));
@@ -47,6 +50,7 @@ const token = (texto: string, timestamp = agora) => ({
 
 afterEach(() => {
   delete process.env.VERITAS_LID_APRENDER;
+  delete process.env.VERITAS_LID_HISTORICO;
 });
 
 describe("token do contato pelas duas formas", () => {
@@ -104,20 +108,26 @@ describe("token do contato pelas duas formas", () => {
     expect(mockResolver).not.toHaveBeenCalled();
   });
 
-  it("VERITAS_LID_APRENDER=0 desliga a busca e a gravação", async () => {
+  it("VERITAS_LID_APRENDER=0 desliga a busca", async () => {
     process.env.VERITAS_LID_APRENDER = "0";
     const c = cofre({ [LID]: token("a") });
     expect(await comTokenNasDuasFormas(c).get(TIPO, [FONE])).toEqual({});
+  });
+});
+
+describe("tokens que vêm no histórico", () => {
+  it("por padrão não guarda: o remetente do histórico não é conferido", async () => {
+    const c = cofre();
     expect(
       await guardarTokensDoHistorico(c, [
         { id: FONE, tcToken: Buffer.from("h"), tcTokenTimestamp: agora }
       ])
     ).toBe(0);
+    expect(c.set).not.toHaveBeenCalled();
   });
-});
 
-describe("tokens que vêm no histórico", () => {
   it("guarda os válidos e não troca um mais novo", async () => {
+    process.env.VERITAS_LID_HISTORICO = "1";
     const outro = "10000000000002@lid";
     const c = cofre({ [LID]: token("notificacao") });
     const gravados = await guardarTokensDoHistorico(c, [

@@ -2,6 +2,7 @@ import LidMapping from "../../models/LidMapping";
 import { digitos } from "../../helpers/lidConflitos";
 import { ehJidLid, ehJidTelefone } from "../../helpers/lidPares";
 import { logger } from "../../utils/logger";
+import { historicoConfiavel } from "./LidAprendizadoService";
 import { resolveLidToPhoneNumber } from "./LidResolutionService";
 
 // Token de contato (tctoken): o WhatsApp entrega um por pessoa, e o envio sem ele tem mais
@@ -75,12 +76,13 @@ export const comTokenNasDuasFormas = <T extends Chaves>(chaves: T): T => ({
   }
 });
 
-// As conversas do histórico trazem o token, e a whaileys 6.5.1 não o guarda.
+// As conversas do histórico trazem o token, e a whaileys 6.5.1 não o guarda. Só com
+// VERITAS_LID_HISTORICO=1 (ver historicoConfiavel).
 export const guardarTokensDoHistorico = async (
   chaves: Chaves,
   conversas: any[]
 ): Promise<number> => {
-  if (!ligado()) return 0;
+  if (!historicoConfiavel()) return 0;
   const candidatos = new Map<string, TokenContato>();
   (conversas || []).forEach(c => {
     const timestamp = Number(c?.tcTokenTimestamp || 0);

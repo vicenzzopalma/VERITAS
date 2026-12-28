@@ -319,12 +319,21 @@ describe("aprendizado do par LID e telefone (banco em memória)", () => {
     );
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const lib = require("whaileys/lib/Utils/history");
-    const dados = await lib.downloadAndProcessHistorySyncNotification(
-      { initialHistBootstrapInlinePayload: inline },
-      {}
-    );
-    expect(dados.chats).toHaveLength(1);
-    await paresPendentes();
+    const receber = async () => {
+      const dados = await lib.downloadAndProcessHistorySyncNotification(
+        { initialHistBootstrapInlinePayload: inline },
+        {}
+      );
+      expect(dados.chats).toHaveLength(1);
+      await paresPendentes();
+    };
+    // Por padrão não aprende: a biblioteca não garante que o histórico veio do nosso celular.
+    await receber();
+    expect(await resolveLidToPhoneNumber("400000000000004@lid")).toBeNull();
+
+    process.env.VERITAS_LID_HISTORICO = "1";
+    await receber();
+    delete process.env.VERITAS_LID_HISTORICO;
     expect(await resolveLidToPhoneNumber("400000000000004@lid")).toBe(
       "5500944444444"
     );
