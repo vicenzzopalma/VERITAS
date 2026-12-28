@@ -247,7 +247,8 @@ let filaFusao: Promise<unknown> = Promise.resolve();
 
 /**
  * Telefone conhecido para um LID: completa o contato que só tinha LID ou, se já existe
- * contato com o telefone, junta os dois. Em conflito não muda nada, só registra.
+ * contato com o telefone, junta os dois (só com VERITAS_LID_JUNTAR=1). Em conflito não muda
+ * nada, só registra. Devolve null quando nada mudou.
  */
 export const resolveAndAutoMerge = (
   rawLid: string,
@@ -316,25 +317,23 @@ const completarOuFundir = async (
       contatos: [realContact.id, soLid.id],
       bloqueado
     });
-    if (bloqueado) return realContact;
+    if (bloqueado) return null;
   }
+
+  const semNome = !realContact.name || /^\d{10,}$/.test(realContact.name);
+  const { juntou } = await fundirContatos(soLid, realContact, {
+    lid: `${cleanLid}@lid`,
+    ...(semNome && soLid.name && !/^\d{10,}$/.test(soLid.name)
+      ? { name: soLid.name }
+      : {})
+  });
+  // Junção desligada, ou chegou conversa nova no contato antigo durante a troca.
+  if (!juntou) return null;
 
   logger.info({
     info: "[Auto-Merge] Contato só com LID juntado ao contato do telefone",
     soLidId: soLid.id,
     realId: realContact.id
-  });
-
-  const removido = await fundirContatos(soLid, realContact);
-  // Chegou conversa nova no contato antigo durante a troca: fica para a próxima vez.
-  if (!removido) return realContact;
-
-  const semNome = !realContact.name || /^\d{10,}$/.test(realContact.name);
-  await realContact.update({
-    lid: `${cleanLid}@lid`,
-    ...(semNome && soLid.name && !/^\d{10,}$/.test(soLid.name)
-      ? { name: soLid.name }
-      : {})
   });
   emitirContato(realContact);
   return realContact;

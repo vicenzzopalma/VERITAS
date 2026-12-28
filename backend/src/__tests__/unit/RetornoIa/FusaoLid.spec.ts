@@ -3,36 +3,25 @@ const mockTicketUpdate = jest.fn();
 const mockMessageUpdate = jest.fn();
 const mockUpsert = jest.fn();
 const mockFindByPk = jest.fn();
-const mockContactDestroy = jest.fn();
 
 jest.mock("../../../models/Contact", () => ({
   __esModule: true,
   default: {
     findOne: (...a: any[]) => mockContactFindOne(...a),
-    create: jest.fn(),
-    count: async () => 0,
-    destroy: (...a: any[]) => mockContactDestroy(...a)
+    create: jest.fn()
   }
 }));
 jest.mock("../../../models/Ticket", () => ({
   __esModule: true,
   default: {
-    update: (...a: any[]) => mockTicketUpdate(...a),
-    findAll: async () => []
+    update: (...a: any[]) => mockTicketUpdate(...a)
   }
 }));
-[
-  "ContactCustomField",
-  "SharedConversationLink",
-  "AuditSendLog",
-  "HiddenMessage",
-  "MessageInteraction"
-].forEach(m =>
-  jest.doMock(`../../../models/${m}`, () => ({
-    __esModule: true,
-    default: { update: jest.fn() }
-  }))
-);
+// Aqui só a decisão de juntar ou não. A junção em si é testada com banco em LidAprendizado.
+const mockFundir = jest.fn();
+jest.mock("../../../services/ContactServices/FundirContatosService", () => ({
+  fundirContatos: (...a: any[]) => mockFundir(...a)
+}));
 jest.mock("../../../models/Message", () => ({
   __esModule: true,
   default: { update: (...a: any[]) => mockMessageUpdate(...a) }
@@ -84,9 +73,10 @@ describe("Fusão de contato LID (FMEA, Fase 0a)", () => {
       mockMessageUpdate,
       mockUpsert,
       mockFindByPk,
-      mockContactDestroy
+      mockFundir
     ].forEach(m => m.mockReset());
     mockFindByPk.mockResolvedValue(null);
+    mockFundir.mockImplementation(async (_o, contato) => ({ juntou: true, contato }));
     delete process.env.VERITAS_LID_CONFLITO_TRAVA;
   });
 
@@ -112,8 +102,11 @@ describe("Fusão de contato LID (FMEA, Fase 0a)", () => {
       isGroup: false
     });
     expect(r.id).toBe(1);
-    expect(mockTicketUpdate).toHaveBeenCalled();
-    expect(mockContactDestroy).toHaveBeenCalled();
+    expect(mockFundir).toHaveBeenCalledWith(
+      origem,
+      alvo,
+      expect.objectContaining({ name: "Ana", lid: `${LID}@lid` })
+    );
     expect(conflitosRegistrados()).toEqual([]);
   });
 
@@ -133,7 +126,7 @@ describe("Fusão de contato LID (FMEA, Fase 0a)", () => {
       lid: `${LID}@lid`,
       isGroup: false
     });
-    expect(mockContactDestroy).toHaveBeenCalled();
+    expect(mockFundir).toHaveBeenCalled();
     expect(conflitosRegistrados()).toEqual([
       expect.objectContaining({
         lid: LID,
@@ -166,7 +159,7 @@ describe("Fusão de contato LID (FMEA, Fase 0a)", () => {
     expect(r.id).toBe(1);
     expect(mockTicketUpdate).not.toHaveBeenCalled();
     expect(mockMessageUpdate).not.toHaveBeenCalled();
-    expect(mockContactDestroy).not.toHaveBeenCalled();
+    expect(mockFundir).not.toHaveBeenCalled();
     expect(alvo.update).not.toHaveBeenCalled();
     expect(conflitosRegistrados()[0]).toMatchObject({ bloqueado: true });
   });
@@ -263,8 +256,8 @@ describe("Fusão de contato LID (FMEA, Fase 0a)", () => {
       where.number === lid ? corrompido : real
     );
     const r = await resolveAndAutoMerge(lid, TEL);
-    expect(r && r.id).toBe(8);
-    expect(mockContactDestroy).not.toHaveBeenCalled();
+    expect(r).toBeNull();
+    expect(mockFundir).not.toHaveBeenCalled();
     expect(mockTicketUpdate).not.toHaveBeenCalled();
     expect(
       conflitosRegistrados().some(c => c.origem === "telefone_com_outro_lid")

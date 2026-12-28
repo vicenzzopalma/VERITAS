@@ -1,4 +1,7 @@
 import { EventEmitter } from "events";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { deflateSync } from "zlib";
 import { Sequelize } from "sequelize-typescript";
 import { proto } from "whaileys";
@@ -31,7 +34,13 @@ import UserSectorPermission from "../../../models/UserSectorPermission";
 import Whatsapp from "../../../models/Whatsapp";
 import WhatsappQueue from "../../../models/WhatsappQueue";
 import CreateOrUpdateContactService from "../../../services/ContactServices/CreateOrUpdateContactService";
+import {
+  abrirDiario,
+  desfazerJuncao,
+  lerDiario
+} from "../../../services/ContactServices/DiarioJuncaoService";
 import { consolidarConversas } from "../../../services/ContactServices/FundirContatosService";
+import { logger } from "../../../utils/logger";
 import {
   aprenderPares,
   completarPendentes,
@@ -93,7 +102,17 @@ describe("aprendizado do par LID e telefone (banco em memória)", () => {
     await Whatsapp.create({ id: 1, name: "a", status: "CONNECTED" } as any);
     await Whatsapp.create({ id: 2, name: "b", status: "CONNECTED" } as any);
   });
-  afterAll(() => sequelize.close());
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), "juncoes-"));
+  afterAll(async () => {
+    await sequelize.close();
+    fs.rmdirSync(pasta, { recursive: true });
+  });
+  const diarios = () =>
+    fs
+      .readdirSync(pasta)
+      .sort()
+      .map(a => path.join(pasta, a));
+  const diario = () => abrirDiario(sequelize as any, 0, 0);
 
   beforeEach(() => {
     n += 1;
@@ -105,6 +124,9 @@ describe("aprendizado do par LID e telefone (banco em memória)", () => {
     delete process.env.VERITAS_LID_CONFLITO_TRAVA;
     delete process.env.VERITAS_LID_APRENDER;
     delete process.env.VERITAS_LID_PERGUNTAR;
+    process.env.VERITAS_LID_JUNTAR = "1";
+    process.env.VERITAS_LID_JUNTAR_DIR = pasta;
+    diarios().forEach(a => fs.unlinkSync(a));
   });
 
   const aprender = async () => {
@@ -169,7 +191,7 @@ describe("aprendizado do par LID e telefone (banco em memória)", () => {
     expect(await real.reload()).toMatchObject({ lid: lidJid(), name: "Carla" });
     expect(await ContactCustomField.count({ where: { contactId: real.id } })).toBe(1);
 
-    await consolidarConversas(real.id, [nova.id, outraConexao.id]);
+    await consolidarConversas(real.id, [nova.id, outraConexao.id], diario());
     const restam = await Ticket.findAll({ where: { contactId: real.id }, order: ["id"] });
     expect(restam.map(t => t.id)).toEqual([nova.id, outraConexao.id]);
     expect(restam[0]).toMatchObject({ status: "open", unreadMessages: 2, lastMessage: "oi" });
@@ -187,7 +209,8 @@ describe("aprendizado do par LID e telefone (banco em memória)", () => {
   it("conversa que chega no meio da troca não é apagada junto com o contato antigo", async () => {
     const real = await Contact.create({ name: "H", number: TEL } as any);
     const so = await contatoSoLid();
-    await conversa(so.id);
+    const primeira = await conversa(so.id);
+    await mensagem(`p${n}`, primeira.id, so.id);
     let tardia: Ticket | undefined;
     const update = Message.update.bind(Message) as any;
     const espiao = jest
@@ -214,6 +237,131 @@ describe("aprendizado do par LID e telefone (banco em memória)", () => {
     expect((await real.reload()).lid).toBe(lidJid());
   });
 
+  // Tudo que existe no banco, com os valores exatos.
+  const foto = async () => {
+    const r: Record<string, any> = {};
+    for (const t of [
+      "Contacts",
+      "Tickets",
+      "Messages",
+      "ContactCustomFields",
+      "HiddenMessages",
+      "MessageInteractions",
+      "SharedConversationLinks",
+      "AuditSendLogs"
+    ]) {
+      const [linhas] = await sequelize.query(`SELECT * FROM ${t} ORDER BY id`);
+      r[t] = linhas;
+    }
+    return JSON.stringify(r);
+  };
+
+  const cenarioCompleto = async () => {
+    const real = await Contact.create({ name: TEL, number: TEL } as any);
+    const so = await contatoSoLid({ name: "Aspas ' e \n linha; $1 ?" });
+    await ContactCustomField.create({ name: "x", value: "y", contactId: so.id } as any);
+    const antiga = await conversa(real.id, { status: "closed", lastMessage: "velha" });
+    await mensagem(`ur${n}`, antiga.id, real.id);
+    const nova = await conversa(so.id, { status: "open", unreadMessages: 2 });
+    for (let i = 0; i < 3; i += 1) {
+      await mensagem(`us${n}-${i}`, nova.id, so.id);
+    }
+    await Message.create({ id: `um${n}`, ticketId: nova.id, body: "nossa", fromMe: true } as any);
+    await HiddenMessage.create({ id: `us${n}-0`, ticketId: nova.id } as any);
+    await SharedConversationLink.create({
+      tokenHash: `h${n}`,
+      contactId: so.id,
+      whatsappId: 1,
+      ticketId: antiga.id
+    } as any);
+    return { real, so, antiga, nova };
+  };
+
+  const desfazer = async () => {
+    const [arquivo] = diarios();
+    return sequelize.transaction(t =>
+      desfazerJuncao(sequelize as any, lerDiario(arquivo), t as any)
+    );
+  };
+
+  it("desligada (padrão): guarda o par, não move nada e só registra ids e contagem", async () => {
+    delete process.env.VERITAS_LID_JUNTAR;
+    const { real, so, nova } = await cenarioCompleto();
+    const antes = await foto();
+    (logger.info as jest.Mock).mockClear();
+
+    expect(await aprender()).toBe(0);
+    expect(await LidMapping.count({ where: { lid: LID } })).toBe(1);
+    // A conversa em uso é a do LID: a mensagem continua nela, sem abrir outra.
+    const contato = await CreateOrUpdateContactService({
+      name: "Zeca",
+      number: TEL,
+      lid: lidJid(),
+      isGroup: false
+    });
+    expect(contato.id).toBe(so.id);
+    expect(await foto()).toBe(antes);
+    expect(diarios()).toEqual([]);
+
+    const avisos = (logger.info as jest.Mock).mock.calls.filter(([l]) =>
+      /juntaria/.test(l?.info)
+    );
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0][0]).toMatchObject({
+      contatoSai: so.id,
+      contatoFica: real.id,
+      conversasMudariamDeContato: [nova.id],
+      conversasSeriamJuntadas: [nova.id]
+    });
+    expect(JSON.stringify(avisos)).not.toMatch(new RegExp(`${TEL}|${LID}|Aspas|Zeca`));
+  });
+
+  it("desfazer devolve contatos, conversas e mensagens exatamente como eram", async () => {
+    const { real, so, antiga, nova } = await cenarioCompleto();
+    const antes = await foto();
+    await aprender();
+    const [arquivo] = diarios();
+    await consolidarConversas(real.id, [nova.id], {
+      arquivo,
+      gravar: e => fs.appendFileSync(arquivo, `${JSON.stringify(e)}\n`)
+    });
+    expect(await Contact.findByPk(so.id)).toBeNull();
+    expect(await Ticket.findByPk(antiga.id)).toBeNull();
+    expect(await Message.count({ where: { ticketId: nova.id } })).toBe(5);
+
+    const r = await desfazer();
+    expect(await foto()).toBe(antes);
+    expect(r).toMatchObject({ recriados: 2, naoMovidos: 0, camposMantidos: 0 });
+  });
+
+  it("desfazer depois de mensagem nova: volta o resto e não apaga o que chegou", async () => {
+    const { real, so, nova } = await cenarioCompleto();
+    await aprender();
+    await mensagem(`depois${n}`, nova.id, real.id);
+    await real.update({ name: "Nome novo" });
+    const r = await desfazer();
+    expect(await Contact.findByPk(so.id)).toMatchObject({ lid: lidJid(), number: LID });
+    expect(await Message.findByPk(`depois${n}`)).not.toBeNull();
+    expect(await real.reload()).toMatchObject({ name: "Nome novo", lid: null });
+    expect(r.camposMantidos).toBeGreaterThan(0);
+  });
+
+  it("sem conseguir gravar o diário não junta, e a mensagem segue", async () => {
+    const arquivo = path.join(pasta, "ocupado");
+    fs.writeFileSync(arquivo, "");
+    process.env.VERITAS_LID_JUNTAR_DIR = arquivo;
+    const { real } = await cenarioCompleto();
+    const antes = await foto();
+    const contato = await CreateOrUpdateContactService({
+      name: "Zeca",
+      number: TEL,
+      lid: lidJid(),
+      isGroup: false
+    });
+    expect(contato.id).toBe(real.id);
+    expect(await foto()).toBe(antes);
+  });
+
   it("juntar não faz a conversa subir na lista", async () => {
     const real = await Contact.create({ name: "I", number: TEL } as any);
     const so = await contatoSoLid();
@@ -234,7 +382,7 @@ describe("aprendizado do par LID e telefone (banco em memória)", () => {
     await sequelize.query("PRAGMA foreign_keys = OFF");
     const a = await conversa(real.id, { status: "open", userId: 1 });
     const b = await conversa(real.id, { status: "open", userId: 2 });
-    await consolidarConversas(real.id, [b.id]);
+    await consolidarConversas(real.id, [b.id], diario());
     await sequelize.query("PRAGMA foreign_keys = ON");
     expect(await Ticket.count({ where: { id: [a.id, b.id] } })).toBe(2);
   });

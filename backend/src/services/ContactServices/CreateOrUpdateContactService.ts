@@ -175,17 +175,12 @@ const CreateOrUpdateContactService = async ({
       ? sourceContact.name
       : targetContact.name || sourceContact.name;
 
-    if (!(await fundirContatos(sourceContact, targetContact))) {
-      // O contato antigo ficou (recebeu conversa no meio da junção). O LID é único e continua
-      // com ele; a próxima mensagem tenta juntar de novo.
-      return targetContact;
-    }
-
-    await targetContact.update({
+    const { juntou, contato } = await fundirContatos(sourceContact, targetContact, {
       name: bestName,
       lid: (lidValido(sourceContact.lid) && sourceContact.lid) || (baseLid ? `${baseLid}@lid` : targetContact.lid),
       profilePicUrl: profilePicUrl || targetContact.profilePicUrl || sourceContact.profilePicUrl
     });
+    if (!juntou) return contato;
 
     emitContact("update", targetContact);
     return targetContact;
