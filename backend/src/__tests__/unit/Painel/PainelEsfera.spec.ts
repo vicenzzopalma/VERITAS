@@ -148,6 +148,10 @@ beforeEach(async () => {
 
   wbot = {
     user: { id: "5500900009999:1@s.whatsapp.net", lid: "200000000000009:1@lid" },
+    getUSyncDevices: jest.fn(async () => [
+      { user: "5500900009999" },
+      { user: LID, isLid: true }
+    ]),
     sendMessage: jest.fn(async (_jid, _c, opcoes) => ({
       key: { id: opcoes.messageId }
     }))
@@ -670,6 +674,50 @@ describe("envio", () => {
     wbot.user.lid = undefined;
     const r = await post(pedido(p));
     expect([r.status, r.body.codigo]).toEqual([409, "ERR_LID_NAO_SUPORTADO"]);
+  });
+
+  it("completa o LID dos aparelhos da conta antes de enviar para @lid", async () => {
+    const aparelhos = [{ user: "5500900009999" }, { user: LID, isLid: true }];
+    wbot.getUSyncDevices.mockResolvedValueOnce(aparelhos);
+    const r = await post(pedido({ telefone: undefined, lid: LID }));
+    expect(r.body.ok).toBe(true);
+    expect(aparelhos[0]).toMatchObject({ lid: "200000000000009", isLid: true });
+    expect(wbot.getUSyncDevices.mock.invocationCallOrder[0]).toBeLessThan(
+      wbot.sendMessage.mock.invocationCallOrder[0]
+    );
+  });
+
+  it.each([
+    ["LID sem aparelho", [{ user: "5500900009999" }]],
+    [
+      "aparelho que não volta com LID",
+      [{ user: LID, isLid: true }, { user: "5500900007777" }]
+    ]
+  ])("%s: recusa sem gravar nem enviar, e a chave segue livre", async (_n, lista) => {
+    wbot.getUSyncDevices.mockResolvedValueOnce(lista);
+    const p = pedido({ telefone: undefined, lid: LID });
+    const r = await post(p);
+    expect([r.status, r.body.codigo]).toEqual([409, "ERR_LID_NAO_SUPORTADO"]);
+    expect(wbot.sendMessage).not.toHaveBeenCalled();
+    expect(await PainelEnvio.count()).toBe(0);
+    expect((await post(p)).body).toMatchObject({ ok: true, repetido: false });
+    expect(wbot.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["conexão fechada", { output: { statusCode: 428 } }, 503, "ERR_CONEXAO_FORA"],
+    ["outro erro", new Error("timeout"), 500, "ERR_INTERNO"]
+  ])("consulta do LID com %s não grava nem envia", async (_n, erro, status, codigo) => {
+    wbot.getUSyncDevices.mockRejectedValueOnce(erro);
+    const r = await post(pedido({ telefone: undefined, lid: LID }));
+    expect([r.status, r.body.codigo]).toEqual([status, codigo]);
+    expect(wbot.sendMessage).not.toHaveBeenCalled();
+    expect(await PainelEnvio.count()).toBe(0);
+  });
+
+  it("telefone não faz a consulta do LID", async () => {
+    expect((await post(pedido())).body.ok).toBe(true);
+    expect(wbot.getUSyncDevices).not.toHaveBeenCalled();
   });
 
   it.each([
