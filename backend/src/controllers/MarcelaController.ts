@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { AnyMessageContent, MiscMessageGenerationOptions } from "whaileys";
 
 import { getWbot, loggerWhaileys } from "../providers/WhatsApp/Implementations/whaileys"; // Item #21
+import { conferirEnvioLid } from "../helpers/contactJid";
 import { marcelaConexoes } from "../helpers/marcelaTap";
 import {
   montarInterativo,
@@ -140,6 +141,8 @@ export const send = async (req: Request, res: Response): Promise<Response> => {
       };
     }
 
+    // Só age em @lid; telefone e grupo passam direto.
+    await conferirEnvioLid(wbot, jid);
     const sent = await wbot.sendMessage(jid, content, quotedOpt);
 
     return res.json({ ok: true, mensagem_id: sent?.key?.id });

@@ -7,6 +7,7 @@ import { Op } from "sequelize";
 import { getIO } from "../libs/socket";
 import { logger } from "../utils/logger";
 import { debounce } from "../helpers/Debounce";
+import { jidDoContato } from "../helpers/contactJid";
 import { DadosInterativos } from "../helpers/mensagemInterativa";
 import formatBody from "../helpers/Mustache";
 
@@ -207,7 +208,7 @@ const handleQueueLogic = async (
     try {
       await whatsappProvider.sendMessage(
         whatsappId,
-        `${contactPayload.number}@c.us`,
+        jidDoContato(contactPayload),
         body
       );
     } catch (error) {
@@ -229,7 +230,7 @@ const handleQueueLogic = async (
         try {
           await whatsappProvider.sendMessage(
             whatsappId,
-            `${contactPayload.number}@c.us`,
+            jidDoContato(contactPayload),
             body
           );
         } catch (error) {
@@ -390,6 +391,44 @@ export const handleMessage = async (
       mediaPayload
     });
   }
+};
+
+// O WhatsApp aceita o envio e pode recusar depois, no ack (400, 463, 479...). A recusa fica
+// em Messages.ack como o código negativo (-463), sem coluna nova. O eco da mensagem pode
+// ainda não ter sido gravado: tenta de novo algumas vezes. Nunca reenvia: no 463 cada
+// tentativa conta como conversa nova e piora a restrição da conta.
+export const handleMessageSendError = async (
+  messageId: string,
+  codigo: string | number | undefined,
+  whatsappId: number,
+  esperas: number[] = [500, 3000, 10000]
+): Promise<boolean> => {
+  const ack = -(Math.abs(Number(codigo)) || 1);
+  try {
+    for (const espera of esperas) {
+      await new Promise(r => setTimeout(r, espera));
+      const mensagens = await Message.findAll({
+        where: { id: { [Op.in]: [messageId, `${whatsappId}_${messageId}`] } },
+        include: [
+          "contact",
+          { model: Message, as: "quotedMsg", include: ["contact"] }
+        ]
+      });
+      // Entregue ou lida (3 ou mais) não volta atrás.
+      const recusadas = mensagens.filter(m => m.fromMe && m.ack < 3);
+      for (const message of recusadas) {
+        await message.update({ ack });
+        getIO()
+          .to(message.ticketId.toString())
+          .emit("appMessage", { action: "update", message });
+      }
+      if (mensagens.length > 0) return recusadas.length > 0;
+    }
+  } catch (err) {
+    Sentry.captureException(err);
+    logger.error(`Error handling message send error: ${err}`);
+  }
+  return false;
 };
 
 export const handleMessageAck = async (

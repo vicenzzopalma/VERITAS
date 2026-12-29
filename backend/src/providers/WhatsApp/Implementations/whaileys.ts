@@ -90,6 +90,7 @@ import { registrarSessaoPainel } from "../../../helpers/painelSessao"; // painel
 import {
   handleMessage,
   handleMessageAck,
+  handleMessageSendError,
   saveMediaFile,
   ContactPayload,
   MessagePayload,
@@ -1226,6 +1227,7 @@ const removeSession = async (whatsappId: number): Promise<void> => {
     wbot.ev.removeAllListeners("creds.update");
     wbot.ev.removeAllListeners("messages.upsert");
     wbot.ev.removeAllListeners("messages.update");
+    wbot.ev.removeAllListeners("ack.error");
     wbot.ev.removeAllListeners("message-receipt.update");
     wbot.ev.removeAllListeners("presence.update");
     wbot.ev.removeAllListeners("groups.upsert");
@@ -2256,6 +2258,17 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
         }
       })
     );
+  });
+
+  wbot.ev.on("ack.error", ({ attrs }) => {
+    if (!attrs?.id) return;
+    logger.warn({
+      info: "envio recusado pelo WhatsApp",
+      sessionId,
+      messageId: attrs.id,
+      codigo: attrs.error
+    });
+    handleMessageSendError(attrs.id, attrs.error, sessionId);
   });
 
   wbot.ev.on("message-receipt.update", async updates => {

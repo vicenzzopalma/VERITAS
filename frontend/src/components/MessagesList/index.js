@@ -18,6 +18,7 @@ import {
   Block,
   Done,
   DoneAll,
+  ErrorOutline,
   ExpandMore,
   GetApp,
 } from "@material-ui/icons";
@@ -33,6 +34,7 @@ import toastError from "../../errors/toastError";
 import Audio from "../Audio";
 import MediaViewerModal from "../MediaViewerModal";
 import PictureAsPdfIcon from "@material-ui/icons/PictureAsPdf";
+import { envioRecusado } from "../../helpers/envioRecusado";
 import { getContactDisplayName, formatPhoneNumber, isPendingResolution, PENDING_TOOLTIP } from "../../helpers/contactHelper";
 
 const useStyles = makeStyles((theme) => {
@@ -251,6 +253,13 @@ const useStyles = makeStyles((theme) => {
     ackDoneAllIcon: {
       // "read" ack keeps the familiar WhatsApp-like green
       color: theme.palette.success.main,
+      fontSize: 15,
+      verticalAlign: "middle",
+      marginLeft: 4,
+    },
+
+    ackErrorIcon: {
+      color: theme.palette.error.main,
       fontSize: 15,
       verticalAlign: "middle",
       marginLeft: 4,
@@ -638,6 +647,18 @@ const MessagesList = ({ ticketId, isGroup }) => {
   };
 
   const renderMessageAck = (message) => {
+    const recusa = envioRecusado(message.ack);
+    if (recusa) {
+      return (
+        <Tooltip title={recusa}>
+          <ErrorOutline
+            fontSize="small"
+            className={classes.ackErrorIcon}
+            titleAccess={recusa}
+          />
+        </Tooltip>
+      );
+    }
     if (message.ack === 0) {
       return <AccessTime fontSize="small" className={classes.ackIcons} />;
     }
