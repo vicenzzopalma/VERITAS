@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "postinstall": "node scripts/remendo-whaileys.js",
     "build": "tsc",
     "watch": "tsc -w",
     "start": "nodemon dist/server.js",

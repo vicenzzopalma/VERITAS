@@ -109,6 +109,11 @@ import {
   unwrapWAMessage
 } from "../../../helpers/unwrapMessageContent";
 import {
+  buscarMensagem,
+  guardarMensagem,
+  registroSeguranca
+} from "../../../helpers/mensagensReenvio";
+import {
   contextoDaResposta,
   dadosInterativos,
   lerResposta,
@@ -231,13 +236,6 @@ const msgRetryCounterMap = new Proxy<MessageRetryMap>({} as MessageRetryMap, {
   }
 });
 
-const msgCacheLRU = new LRUCache<string, string>({
-  max: 5000,
-  ttl: 600 * 1000,
-  allowStale: false,
-  updateAgeOnGet: true
-});
-
 const sentMessagesCache = new NodeCache({
   stdTTL: 60,
   useClones: false
@@ -247,32 +245,6 @@ const normalizeJid = (jid: string): string => {
   if (!jid) return jid;
   if (!jid.includes("@")) return `${jid}@s.whatsapp.net`;
   return jid.replace(/@c\.us$/i, "@s.whatsapp.net");
-};
-
-const msgCache = {
-  get: (key: WAMessageKey): proto.IMessage | undefined => {
-    const { id } = key;
-    if (!id) return undefined;
-    const data = msgCacheLRU.get(id);
-    if (data) {
-      try {
-        const msg = JSON.parse(data);
-        return msg?.message;
-      } catch {
-        return undefined;
-      }
-    }
-    return undefined;
-  },
-  save: (msg: WAMessage) => {
-    const { id } = msg.key;
-    if (!id) return;
-    try {
-      msgCacheLRU.set(id, JSON.stringify(msg));
-    } catch (e) {
-      logger.debug({ info: "Error caching message", messageId: id, err: e });
-    }
-  }
 };
 
 const clearSessionKeys = async (sessionId: number): Promise<void> => {
@@ -1396,16 +1368,11 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
     retryRequestDelayMs: 500,
     transactionOpts: { maxCommitRetries: 10, delayBetweenTriesMs: 3000 },
     sentMessagesCache,
-    getMessage: async (key: WAMessageKey) => {
-      const cached = msgCache.get(key);
-      if (cached) return cached;
-
-      const msg = store.messages[key.remoteJid!]?.get(key.id!);
-      if (msg?.message) return msg.message;
-
-      return undefined;
-    }
+    getMessage: (key: WAMessageKey, motivo?: string) =>
+      buscarMensagem({ sessionId, me: state.creds.me, store }, key, motivo)
   };
+  // opção do remendo da whaileys, fora do tipo oficial
+  Object.assign(connOptions, { registroSeguranca: registroSeguranca(sessionId) });
 
   const proxyAddress = process.env.PROXY_ADDRESS || "";
   if (proxyAddress) {
@@ -1571,7 +1538,7 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
 
   wbot.ev.on("messages.upsert", async ({ messages, type }) => {
     messages.forEach(msg => {
-      msgCache.save(msg);
+      guardarMensagem(sessionId, msg);
       // Repasse cru ao robô da Marcela (no-op sem env); filtros do CRM seguem abaixo.
       if (shouldTap(sessionId, msg)) tapMarcela("messages.upsert", msg, sessionId);
       logger.debug({
@@ -2497,7 +2464,7 @@ const sendMessage = async (
     rawMessage: JSON.stringify(sentMsg, null, 2)
   });
 
-  msgCache.save(sentMsg);
+  guardarMensagem(sessionId, sentMsg);
 
   return {
     id: sentMsg.key.id,
@@ -2603,7 +2570,7 @@ const sendMedia = async (
     rawMessage: JSON.stringify(sent, null, 2)
   });
 
-  msgCache.save(sent);
+  guardarMensagem(sessionId, sent);
 
   return {
     id: sent.key.id,
