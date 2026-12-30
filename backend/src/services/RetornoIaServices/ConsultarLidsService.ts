@@ -47,7 +47,8 @@ export const filtroContatosPorLid = (lids: string[]): WhereOptions => ({
         )
       }
     },
-    { number: { [Op.in]: lids } },
+    // LID curto (até 13 dígitos) pode ser igual ao telefone de outra pessoa: só pelo campo lid.
+    { number: { [Op.in]: lids.filter(l => l.length >= 14) } },
     ...lids.map(l => ({ lid: { [Op.gte]: `${l}:`, [Op.lt]: `${l};` } }))
   ]
 });

@@ -104,6 +104,16 @@ import {
   resolvePendingLidTickets
 } from "../../../services/WbotServices/LidResolutionService";
 import {
+  ligarAprendizado,
+  paresPendentes,
+  perguntarTelefone
+} from "../../../services/WbotServices/LidAprendizadoService";
+import {
+  comTokenNasDuasFormas,
+  guardarTokensDoHistorico
+} from "../../../services/WbotServices/TokenContatoService";
+import { ladosDaChave } from "../../../helpers/lidPares";
+import {
   isEphemeralWrapped,
   unwrapMessageContent,
   unwrapWAMessage
@@ -685,99 +695,16 @@ const convertToMessagePayload = (msg: WAMessage): MessagePayload => {
   };
 };
 
-type ExtendedKey = WAMessageKey &
-  Partial<{
-    senderPn: string;
-    sender_pn: string;
-    participantPn: string;
-    participant_pn: string;
-    peerRecipientPn: string;
-    peer_recipient_pn: string;
-    senderLid: string;
-    sender_lid: string;
-    participantLid: string;
-    participant_lid: string;
-    recipientLid: string;
-    recipient_lid: string;
-  }>;
-
-type ExtendedContext = proto.IContextInfo &
-  Partial<{
-    senderLid: string;
-    sender_lid: string;
-    participantLid: string;
-    participant_lid: string;
-    recipientLid: string;
-    recipient_lid: string;
-    senderPn: string;
-    sender_pn: string;
-    participantPn: string;
-    participant_pn: string;
-    peerRecipientPn: string;
-    peer_recipient_pn: string;
-  }>;
-
 const convertToContactPayload = async (
   jid: string,
   msg: WAMessage,
   wbot: Session
 ): Promise<ContactPayload> => {
-  const keyExt = (msg.key || {}) as ExtendedKey;
-  const content = unwrapMessageContent(msg.message) || {};
-  const ctx = (content?.extendedTextMessage?.contextInfo ||
-    content?.imageMessage?.contextInfo ||
-    content?.videoMessage?.contextInfo ||
-    content?.documentMessage?.contextInfo ||
-    content?.audioMessage?.contextInfo ||
-    content?.stickerMessage?.contextInfo ||
-    contextoDaResposta(content) ||
-    undefined) as ExtendedContext | undefined;
-
   let resolvedJid = jid || "";
 
-  const lidCandidates: (string | undefined)[] = [
-    keyExt.senderLid,
-    keyExt.participantLid,
-    keyExt.recipientLid,
-    ctx?.senderLid,
-    ctx?.participantLid,
-    ctx?.recipientLid,
-    keyExt.sender_lid,
-    keyExt.participant_lid,
-    keyExt.recipient_lid,
-    ctx?.sender_lid,
-    ctx?.participant_lid,
-    ctx?.recipient_lid,
-    (keyExt.senderPn || keyExt.sender_pn)?.includes("@lid")
-      ? keyExt.senderPn || keyExt.sender_pn
-      : undefined,
-    (keyExt.participantPn || keyExt.participant_pn)?.includes("@lid")
-      ? keyExt.participantPn || keyExt.participant_pn
-      : undefined,
-    (keyExt.peerRecipientPn || keyExt.peer_recipient_pn)?.includes("@lid")
-      ? keyExt.peerRecipientPn || keyExt.peer_recipient_pn
-      : undefined
-  ];
-
-  const lid = lidCandidates.find(
-    cand => typeof cand === "string" && cand.includes("@lid")
-  );
-
-  const kAny = keyExt as any;
-  const cAny = ctx as any;
-
-  const pnCandidates: (string | undefined)[] = [
-    kAny?.senderPn || kAny?.sender_pn,
-    kAny?.participantPn || kAny?.participant_pn,
-    kAny?.recipientPn || kAny?.recipient_pn || kAny?.peerRecipientPn || kAny?.peer_recipient_pn,
-    cAny?.senderPn || cAny?.sender_pn,
-    cAny?.participantPn || cAny?.participant_pn,
-    cAny?.recipientPn || cAny?.recipient_pn || cAny?.peerRecipientPn || cAny?.peer_recipient_pn
-  ];
-
-  const preferPn = pnCandidates.find(
-    v => typeof v === "string" && /@s\.whatsapp\.net$/i.test(v)
-  );
+  // LID e telefone do mesmo papel (o contato da conversa). Antes o LID podia vir de um papel
+  // e o telefone de outro, e em mensagem nossa o "remetente" é a própria conta.
+  const { lid, telefone: preferPn } = ladosDaChave(msg.key);
 
   if (lid && preferPn) {
     saveLidMapping(lid, preferPn, wbot.id);
@@ -923,7 +850,7 @@ const convertToContactPayload = async (
     try {
       const baseLid = lidValue.split("@")[0].split(":")[0].replace(/\D/g, "");
       if (baseLid) {
-        const resolved = await resolveLidToPhoneNumber(baseLid, wbot);
+        const resolved = await resolveLidToPhoneNumber(`${baseLid}@lid`, wbot);
         if (resolved) {
           number = resolved;
         } else {
@@ -1334,14 +1261,16 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
     emitOwnEvents: true,
     auth: {
       creds: state.creds,
-      keys: makeCacheableSignalKeyStore(
-        state.keys,
-        whaileyLogger,
-        new NodeCache({
-          useClones: false,
-          stdTTL: 60 * 60,
-          checkperiod: 60 * 5
-        })
+      keys: comTokenNasDuasFormas(
+        makeCacheableSignalKeyStore(
+          state.keys,
+          whaileyLogger,
+          new NodeCache({
+            useClones: false,
+            stdTTL: 60 * 60,
+            checkperiod: 60 * 5
+          })
+        )
       )
     },
     shouldSyncHistoryMessage: (msg: proto.Message.IHistorySyncNotification) => {
@@ -1404,6 +1333,10 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
     isBusy: () => upsertLimiter.pending() > OFFLINE_DRAIN_MAX_PENDING
   });
 
+  // Aprende o par LID e telefone em tudo que o WhatsApp entrega (mensagem, recibo, grupo,
+  // chamada, resposta de consulta, histórico, contatos do celular). Só escuta.
+  ligarAprendizado(wbot, sessionId);
+
   wbot.ev.on("creds.update", async (update: any) => {
     // item 81: o celular aceitou o código (companion_finish) ou chegou o pair-success:
     // pareamento em andamento até a conexão abrir depois do 515.
@@ -1448,6 +1381,16 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
         messagesCount: messages?.length || 0,
         syncType
       });
+
+      // Os pares do próprio histórico primeiro: os contatos abaixo já nascem com telefone.
+      await paresPendentes();
+      await guardarTokensDoHistorico(wbot.authState.keys, chats).catch(err =>
+        logger.warn({
+          info: "[LID] tokens do histórico não gravados",
+          sessionId,
+          err: err?.message
+        })
+      );
 
       // 1. Processar contatos do histórico
       if (contacts && contacts.length > 0) {
@@ -1577,6 +1520,15 @@ const initializeSession = async (whatsapp: Whatsapp): Promise<void> => {
     });
 
     if (validMessages.length === 0) return;
+
+    // Cliente que escreveu agora só com LID: uma pergunta ao servidor, com limite.
+    if (type === "notify") {
+      validMessages.forEach(msg =>
+        perguntarTelefone(msg.key, wbot, sessionId).catch(err =>
+          logger.debug({ info: "[LID] pergunta sem resposta", sessionId, err })
+        )
+      );
+    }
 
     // A drenagem da fila offline pode entregar milhares de mensagens (com
     // mídia) de uma vez: processa com concorrência limitada.

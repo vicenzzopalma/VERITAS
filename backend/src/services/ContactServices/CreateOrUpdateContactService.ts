@@ -1,19 +1,18 @@
 import { Op } from "sequelize";
 import { getIO } from "../../libs/socket";
 import Contact from "../../models/Contact";
-import Ticket from "../../models/Ticket";
-import Message from "../../models/Message";
 import { logger } from "../../utils/logger";
 import {
   saveLidMapping,
-  resolveLidToPhoneNumber,
-  extractCleanLid,
-  extractCleanPhone
+  resolveLidToPhoneNumber
 } from "../WbotServices/LidResolutionService";
+import { fundirContatos } from "./FundirContatosService";
 import {
   lidLimpo,
   lidValido,
   mesmoTelefone,
+  lidDoCampo,
+  outraFormaDoTelefone,
   registrarConflito,
   telefoneReal,
   travaConflitoLigada
@@ -84,21 +83,26 @@ const CreateOrUpdateContactService = async ({
 
   const baseLid = isActuallyGroup ? "" : (lidValido(lid) || lidLimpo(lidValido(rawNumber)));
 
-  // Se o número recebido for um LID (>= 14 dígitos e não é grupo), tenta resolver para telefone real
-  if (!isActuallyGroup && number && number.length >= 14) {
-    const resolvedPhone = await resolveLidToPhoneNumber(baseLid || number);
+  // Se o número recebido for o próprio LID (de qualquer tamanho), tenta resolver para telefone real
+  if (!isActuallyGroup && number && (number.length >= 14 || number === baseLid)) {
+    const resolvedPhone = await resolveLidToPhoneNumber(`${baseLid || number}@lid`);
     if (resolvedPhone) {
       number = resolvedPhone;
     }
   }
 
+  // LID com 10 a 13 dígitos tem cara de telefone: continuar igual ao LID é não ter telefone.
+  const temTelefone = isRealPhoneNumber(number) && number !== baseLid;
+  const soTemLid = (c: Contact): boolean =>
+    !isRealPhoneNumber(c.number) || c.number.replace(/\D/g, "") === lidDoCampo(c.lid);
+
   // Se temos LID e telefone real, armazena no mapeamento persistente
-  if (!isActuallyGroup && baseLid && isRealPhoneNumber(number)) {
-    await saveLidMapping(baseLid, number, 0, name);
+  if (!isActuallyGroup && baseLid && temTelefone) {
+    await saveLidMapping(`${baseLid}@lid`, number, 0, name);
   }
 
   // 1. Busca defensiva por número
-  let contactByNumber = isRealPhoneNumber(number)
+  let contactByNumber = temTelefone
     ? await Contact.findOne({
         where: {
           number,
@@ -111,14 +115,28 @@ const CreateOrUpdateContactService = async ({
   let contactByLid = baseLid
     ? await Contact.findOne({
         where: {
+          isGroup: false,
           [Op.or]: [
-            { lid: { [Op.like]: `${baseLid}%` } },
-            { number: baseLid }
-          ],
-          isGroup: isActuallyGroup
+            { lid: `${baseLid}@lid` },
+            { lid: baseLid },
+            { lid: { [Op.gte]: `${baseLid}:`, [Op.lt]: `${baseLid};` } },
+            // LID curto pode ser igual ao telefone de outra pessoa: só pelo campo lid.
+            ...(baseLid.length >= 14 ? [{ number: baseLid }] : [])
+          ]
         }
       })
     : null;
+
+  // Contato só com LID prestes a receber o telefone: se a pessoa já está cadastrada com a
+  // outra forma do número (9º dígito), junta em vez de criar um segundo contato.
+  if (!contactByNumber && temTelefone && contactByLid && soTemLid(contactByLid)) {
+    const outraForma = outraFormaDoTelefone(number);
+    if (outraForma) {
+      contactByNumber = await Contact.findOne({
+        where: { number: outraForma, isGroup: false }
+      });
+    }
+  }
 
   if (contactByNumber && contactByLid && contactByNumber.id !== contactByLid.id) {
     const targetContact = contactByNumber;
@@ -126,13 +144,15 @@ const CreateOrUpdateContactService = async ({
 
     // Fase 0a do negociador (FMEA): o contato achado pelo LID já tem OUTRO telefone real,
     // ou o contato do telefone já tem OUTRO LID. Fundir seria escolher um lado sozinho.
-    // Registra sempre; com VERITAS_LID_CONFLITO_TRAVA=1 não funde nem mexe em nada.
-    const telefoneDoLid = telefoneReal(sourceContact.number);
-    const lidDoTelefone = lidLimpo(targetContact.lid);
+    // Registra sempre e não funde (VERITAS_LID_CONFLITO_TRAVA=0 volta a fundir).
+    const telefoneDoLid = soTemLid(sourceContact)
+      ? ""
+      : telefoneReal(sourceContact.number);
+    const lidDoTelefone = lidDoCampo(targetContact.lid);
     let origemConflito: "lid_de_outro_contato" | "telefone_com_outro_lid" | null = null;
     if (telefoneDoLid && !mesmoTelefone(telefoneDoLid, number)) {
       origemConflito = "lid_de_outro_contato";
-    } else if (lidDoTelefone && baseLid && lidDoTelefone !== lidLimpo(baseLid)) {
+    } else if (lidDoTelefone && baseLid && lidDoTelefone !== baseLid) {
       origemConflito = "telefone_com_outro_lid";
     }
     if (origemConflito) {
@@ -147,16 +167,6 @@ const CreateOrUpdateContactService = async ({
       if (bloqueado) return targetContact;
     }
 
-    await Ticket.update(
-      { contactId: targetContact.id },
-      { where: { contactId: sourceContact.id } }
-    );
-
-    await Message.update(
-      { contactId: targetContact.id },
-      { where: { contactId: sourceContact.id } }
-    );
-
     const bestName = isRealName(name, number, lid)
       ? name
       : isRealName(targetContact.name, targetContact.number, targetContact.lid)
@@ -165,13 +175,12 @@ const CreateOrUpdateContactService = async ({
       ? sourceContact.name
       : targetContact.name || sourceContact.name;
 
-    await sourceContact.destroy();
-
-    await targetContact.update({
+    const { juntou, contato } = await fundirContatos(sourceContact, targetContact, {
       name: bestName,
       lid: (lidValido(sourceContact.lid) && sourceContact.lid) || (baseLid ? `${baseLid}@lid` : targetContact.lid),
       profilePicUrl: profilePicUrl || targetContact.profilePicUrl || sourceContact.profilePicUrl
     });
+    if (!juntou) return contato;
 
     emitContact("update", targetContact);
     return targetContact;
@@ -184,8 +193,8 @@ const CreateOrUpdateContactService = async ({
     };
 
     // Fase 0a (FMEA): telefone que já tem outro LID recebendo um LID novo.
-    const lidAtual = lidLimpo(contactByNumber.lid);
-    if (lidAtual && baseLid && lidAtual !== lidLimpo(baseLid)) {
+    const lidAtual = lidDoCampo(contactByNumber.lid);
+    if (lidAtual && baseLid && lidAtual !== baseLid) {
       const bloqueado = travaConflitoLigada();
       registrarConflito({
         lid: baseLid,
@@ -198,7 +207,7 @@ const CreateOrUpdateContactService = async ({
     }
 
     // Atualiza o number se o existente era um LID e agora temos o número real
-    if (isRealPhoneNumber(number) && (!isRealPhoneNumber(contactByNumber.number) || contactByNumber.number.length >= 14)) {
+    if (temTelefone && (!isRealPhoneNumber(contactByNumber.number) || contactByNumber.number.length >= 14)) {
       updateData.number = number;
     }
 
@@ -225,10 +234,12 @@ const CreateOrUpdateContactService = async ({
 
     // Fase 0a (FMEA): LID resolvido para um telefone diferente do que o contato já tem.
     // O comportamento segue igual (o telefone antigo fica); só registra o conflito.
-    const telefoneAtual = telefoneReal(contactByLid.number);
+    const telefoneAtual = soTemLid(contactByLid)
+      ? ""
+      : telefoneReal(contactByLid.number);
     if (
       telefoneAtual &&
-      isRealPhoneNumber(number) &&
+      temTelefone &&
       !mesmoTelefone(telefoneAtual, number)
     ) {
       registrarConflito({
@@ -240,7 +251,7 @@ const CreateOrUpdateContactService = async ({
       });
     }
 
-    if (isRealPhoneNumber(number) && (!isRealPhoneNumber(contactByLid.number) || contactByLid.number.length >= 14)) {
+    if (temTelefone && soTemLid(contactByLid)) {
       updateData.number = number;
     }
 

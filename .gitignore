@@ -59,3 +59,6 @@ iniciar_webcam_celular.bat
 webcam_autorotate.py
 # Lista viva do setor AUTOMAÇÃO da Auditoria (gerada na VPS por /opt/pafixa/automacao_veritas.py)
 frontend/public/automacao-ia.json
+
+# Diário da junção de contatos (dados de contato; fica ao lado do banco)
+juncoes-lid/

@@ -1,70 +1,95 @@
 import { Op } from "sequelize";
 import Contact from "../../models/Contact";
 import Ticket from "../../models/Ticket";
-import Message from "../../models/Message";
 import LidMapping from "../../models/LidMapping";
 import { logger } from "../../utils/logger";
 import { getIO } from "../../libs/socket";
 import {
+  digitos,
+  lidDoCampo,
+  lidLimpo,
   mesmoTelefone,
+  outraFormaDoTelefone,
   registrarConflito,
+  telefoneReal,
   travaConflitoLigada
 } from "../../helpers/lidConflitos";
+import { filtroContatosPorLid } from "../RetornoIaServices/ConsultarLidsService";
+import { fundirContatos } from "../ContactServices/FundirContatosService";
 
 // In-memory cache de resolução ultra-rápida (LID -> Phone)
 const lidPhoneCache = new Map<string, string>();
-const phoneLidCache = new Map<string, string>();
 
-export const extractCleanLid = (val?: string): string => {
-  if (!val) return "";
-  const beforeAt = val.split("@")[0].split(":")[0];
-  const digits = beforeAt.replace(/\D/g, "");
-  return digits.length >= 14 ? digits : "";
+const emitirContato = (contact: Contact): void => {
+  try {
+    getIO().emit("contact", { action: "update", contact });
+  } catch {
+    /* socket ainda não iniciado */
+  }
 };
 
-export const extractCleanPhone = (val?: string): string => {
-  if (!val) return "";
-  const beforeAt = val.split("@")[0].split(":")[0];
-  const digits = beforeAt.replace(/\D/g, "");
-  return digits.length >= 10 && digits.length <= 13 ? digits : "";
-};
+// Decide pelo sufixo do JID antes dos dígitos (ver helpers/lidConflitos).
+export const extractCleanLid = (val?: string): string => lidLimpo(val);
 
-export const saveLidMapping = async (
-  rawLid: string,
-  rawPhone: string,
+export const extractCleanPhone = (val?: string): string => telefoneReal(val);
+
+// novo: par gravado agora. confirmado: já estava no banco (primeira vez neste processo).
+// igual: já conhecido. conflito: o LID já é de outro telefone, nada foi trocado.
+export type ResultadoPar =
+  | "novo"
+  | "confirmado"
+  | "igual"
+  | "conflito"
+  | "invalido"
+  | "falhou";
+
+const gravando = new Map<string, Promise<ResultadoPar>>();
+const conflitosAvisados = new Set<string>();
+
+const gravarPar = async (
+  cleanLid: string,
+  cleanPhone: string,
   whatsappId?: number,
   name?: string
-): Promise<void> => {
-  const cleanLid = extractCleanLid(rawLid);
-  const cleanPhone = extractCleanPhone(rawPhone);
-
-  if (!cleanLid || !cleanPhone || cleanLid === cleanPhone) return;
-
-  // Fase 0a do negociador (FMEA): o LID já aponta para outro telefone. Sem a trava, só
-  // registra (pelo cache, sem consulta extra) e sobrescreve como antes. Com
-  // VERITAS_LID_CONFLITO_TRAVA=1 confere no banco e mantém o mapeamento antigo.
-  const bloqueado = travaConflitoLigada();
+): Promise<ResultadoPar> => {
   let anterior = lidPhoneCache.get(cleanLid) || "";
-  if (bloqueado && !anterior) {
+  if (anterior === cleanPhone) return "igual";
+  const vistoAntes = Boolean(anterior);
+  if (!anterior) {
     try {
       const linha = await LidMapping.findByPk(cleanLid);
       anterior = (linha && extractCleanPhone(linha.phoneNumber)) || "";
-    } catch {
-      /* sem leitura, segue como antes */
+    } catch (err) {
+      // Sem ler o que já existe não dá para saber se há conflito: não grava.
+      logger.debug({ info: "Error reading LidMapping", err });
+      return "falhou";
     }
   }
+
   if (anterior && !mesmoTelefone(anterior, cleanPhone)) {
-    registrarConflito({
-      lid: cleanLid,
-      telefones: [anterior, cleanPhone],
-      origem: "mapeamento_divergente",
-      bloqueado
-    });
-    if (bloqueado) return;
+    const bloqueado = travaConflitoLigada();
+    // O mesmo par divergente chega em toda mensagem da pessoa: registra uma vez.
+    const chave = `${cleanLid}|${cleanPhone}`;
+    if (!conflitosAvisados.has(chave)) {
+      if (conflitosAvisados.size > 5000) conflitosAvisados.clear();
+      conflitosAvisados.add(chave);
+      registrarConflito({
+        lid: cleanLid,
+        telefones: [anterior, cleanPhone],
+        origem: "mapeamento_divergente",
+        bloqueado
+      });
+    }
+    if (bloqueado) {
+      lidPhoneCache.set(cleanLid, anterior);
+      return "conflito";
+    }
   }
 
-  lidPhoneCache.set(cleanLid, cleanPhone);
-  phoneLidCache.set(cleanPhone, cleanLid);
+  if (anterior === cleanPhone) {
+    lidPhoneCache.set(cleanLid, cleanPhone);
+    return "confirmado";
+  }
 
   try {
     await LidMapping.upsert({
@@ -74,138 +99,53 @@ export const saveLidMapping = async (
       name: name || ""
     });
   } catch (err) {
-    logger.debug({ info: "Error saving LidMapping in DB", cleanLid, cleanPhone, err });
+    logger.debug({ info: "Error saving LidMapping in DB", err });
+    return "falhou";
   }
+  lidPhoneCache.set(cleanLid, cleanPhone);
+  return vistoAntes ? "igual" : "novo";
+};
+
+// rawLid com o sufixo @lid quando houver: é ele que permite LID com menos de 14 dígitos.
+export const saveLidMapping = (
+  rawLid: string,
+  rawPhone: string,
+  whatsappId?: number,
+  name?: string
+): Promise<ResultadoPar> => {
+  const cleanLid = extractCleanLid(rawLid);
+  const cleanPhone = extractCleanPhone(rawPhone);
+
+  if (!cleanLid || !cleanPhone || cleanLid === cleanPhone)
+    return Promise.resolve("invalido" as ResultadoPar);
+  if (lidPhoneCache.get(cleanLid) === cleanPhone)
+    return Promise.resolve("igual" as ResultadoPar);
+
+  // Uma gravação por vez por LID: duas ao mesmo tempo leriam "não existe" e a segunda
+  // sobrescreveria a primeira sem ver o conflito.
+  const antes: Promise<unknown> = gravando.get(cleanLid) || Promise.resolve();
+  const atual = antes.then(() =>
+    gravarPar(cleanLid, cleanPhone, whatsappId, name)
+  );
+  gravando.set(cleanLid, atual);
+  const liberar = () => {
+    if (gravando.get(cleanLid) === atual) gravando.delete(cleanLid);
+  };
+  atual.then(liberar, liberar);
+  return atual;
 };
 
 /**
- * Consulta ativa via USync Interactive Query (Stanza XMPP)
- * Bypassa a privacidade do LID requisitando o nó <contact> oficial no servidor do WhatsApp
- */
-export const isSocketReady = (s: any): boolean => {
-  return Boolean(s && (s.user || s.ws?.readyState === 1));
-};
-
-export const queryUsyncLidToPhone = async (
-  cleanLid: string,
-  wbot: any
-): Promise<string | null> => {
-  if (!wbot || !wbot.query || !isSocketReady(wbot)) return null;
-
-  try {
-    const lidJid = `${cleanLid}@lid`;
-    const generateTag = typeof wbot.generateMessageTag === "function"
-      ? wbot.generateMessageTag()
-      : `usync_${Date.now()}`;
-
-    const result = await wbot.query({
-      tag: "iq",
-      attrs: {
-        to: "s.whatsapp.net",
-        type: "get",
-        xmlns: "usync"
-      },
-      content: [
-        {
-          tag: "usync",
-          attrs: {
-            sid: generateTag,
-            mode: "query",
-            last: "true",
-            index: "0",
-            context: "interactive"
-          },
-          content: [
-            {
-              tag: "query",
-              attrs: {},
-              content: [
-                { tag: "contact", attrs: {} },
-                { tag: "lid", attrs: {} }
-              ]
-            },
-            {
-              tag: "list",
-              attrs: {},
-              content: [
-                {
-                  tag: "user",
-                  attrs: { jid: lidJid }
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    });
-
-    if (result) {
-      // Parser recursivo da resposta XML binária do WhatsApp
-      const findNode = (node: any, tag: string): any => {
-        if (!node) return null;
-        if (node.tag === tag) return node;
-        if (Array.isArray(node.content)) {
-          for (const child of node.content) {
-            const found = findNode(child, tag);
-            if (found) return found;
-          }
-        }
-        return null;
-      };
-
-      const userNode = findNode(result, "user");
-      if (userNode) {
-        // 1. Tenta pegar do atributo jid ou phone do user
-        const userJid = userNode.attrs?.jid || userNode.attrs?.phone || "";
-        const cleanFromUser = extractCleanPhone(userJid);
-        if (cleanFromUser) return cleanFromUser;
-
-        // 2. Tenta pegar do nó filho <contact>
-        const contactNode = findNode(userNode, "contact");
-        if (contactNode) {
-          let textVal = "";
-          if (typeof contactNode.content === "string") {
-            textVal = contactNode.content;
-          } else if (Buffer.isBuffer(contactNode.content)) {
-            textVal = contactNode.content.toString();
-          } else if (contactNode.attrs?.jid) {
-            textVal = contactNode.attrs.jid;
-          } else if (contactNode.attrs?.phone) {
-            textVal = contactNode.attrs.phone;
-          }
-
-          const cleanFromContact = extractCleanPhone(textVal);
-          if (cleanFromContact) return cleanFromContact;
-        }
-      }
-    }
-
-    // Fallback: tentar onWhatsApp
-    if (typeof wbot.onWhatsApp === "function") {
-      try {
-        const [onWa] = await wbot.onWhatsApp(lidJid);
-        if (onWa && onWa.jid) {
-          const cleanOnWa = extractCleanPhone(onWa.jid);
-          if (cleanOnWa) return cleanOnWa;
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-  } catch (err: any) {
-    logger.debug({ info: "USync query failed or unresolvable for LID", cleanLid, error: err.message });
-  }
-
-  return null;
-};
-
-/**
- * Resolução com 5 camadas hierárquicas (Arquitetura Digisac):
+ * LID para telefone, só com o que já foi aprendido:
  * 1. Cache RAM (O(1))
  * 2. Tabela LidMapping no SQLite
  * 3. Base de Contatos já cadastrados no SQLite
  * 4. Catálogo de Contatos em RAM sincronizado pelo celular (wbot.store.contacts)
- * 5. Query Ativa USync via WebSocket ao servidor do WhatsApp
+ *
+ * Não pergunta ao WhatsApp. A antiga camada 5 mandava consultas a cada mensagem e a cada
+ * listagem, sem ler pn_jid (o único campo que revela o telefone), e a resposta trazia o
+ * próprio LID, que com menos de 14 dígitos passava por telefone. A pergunta agora é uma só,
+ * com limite, em LidAprendizadoService.perguntarTelefone.
  */
 export const resolveLidToPhoneNumber = async (
   rawLid?: string,
@@ -213,6 +153,9 @@ export const resolveLidToPhoneNumber = async (
 ): Promise<string | null> => {
   const cleanLid = extractCleanLid(rawLid);
   if (!cleanLid) return null;
+
+  // Par chegando agora (nó da própria mensagem): espera a gravação terminar.
+  await gravando.get(cleanLid);
 
   // 1. Cache de Memória
   const cached = lidPhoneCache.get(cleanLid);
@@ -236,17 +179,17 @@ export const resolveLidToPhoneNumber = async (
   try {
     const dbContact = await Contact.findOne({
       where: {
-        lid: { [Op.like]: `${cleanLid}%` },
-        number: {
-          [Op.ne]: cleanLid
-        }
+        [Op.and]: [
+          filtroContatosPorLid([cleanLid]),
+          { number: { [Op.notIn]: [cleanLid, ""] } }
+        ]
       }
     });
 
     if (dbContact && dbContact.number) {
       const clean = extractCleanPhone(dbContact.number);
       if (clean) {
-        await saveLidMapping(cleanLid, clean, 0, dbContact.name);
+        await saveLidMapping(`${cleanLid}@lid`, clean, 0, dbContact.name);
         return clean;
       }
     }
@@ -274,7 +217,12 @@ export const resolveLidToPhoneNumber = async (
           extractCleanPhone(found.pn);
 
         if (candidatePn) {
-          await saveLidMapping(cleanLid, candidatePn, wbot.id, found.name || found.notify);
+          await saveLidMapping(
+            `${cleanLid}@lid`,
+            candidatePn,
+            wbot.id,
+            found.name || found.notify
+          );
           return candidatePn;
         }
       }
@@ -283,144 +231,111 @@ export const resolveLidToPhoneNumber = async (
     }
   }
 
-  // 5. Query Ativa USync via WhatsApp WebSocket
-  let activeWbot = wbot;
-  if (!isSocketReady(activeWbot)) {
-    try {
-      const { getAllSessions } = require("../../providers/WhatsApp/Implementations/whaileys");
-      const sessionsMap = getAllSessions();
-      for (const [id, s] of sessionsMap.entries()) {
-        if (isSocketReady(s)) {
-          activeWbot = s;
-          break;
-        }
-      }
-    } catch {
-      /* ignore */
-    }
-  }
-
-  if (activeWbot) {
-    const usyncPhone = await queryUsyncLidToPhone(cleanLid, activeWbot);
-    if (usyncPhone) {
-      await saveLidMapping(cleanLid, usyncPhone, activeWbot.id);
-      return usyncPhone;
-    }
-  }
-
   return null;
 };
 
+// Contato que só tem LID: o campo number guarda o próprio LID.
+export const contatoSoLid = (
+  contato: Pick<Contact, "number" | "lid">,
+  cleanLid: string
+): boolean =>
+  digitos(contato.number) === cleanLid &&
+  (cleanLid.length >= 14 || lidDoCampo(contato.lid) === cleanLid);
+
+// Uma fusão por vez no processo: duas fontes podem trazer o mesmo par juntas.
+let filaFusao: Promise<unknown> = Promise.resolve();
+
 /**
- * Auto-merge e desduplicação imediata de contatos com LID
+ * Telefone conhecido para um LID: completa o contato que só tinha LID ou, se já existe
+ * contato com o telefone, junta os dois (só com VERITAS_LID_JUNTAR=1). Em conflito não muda
+ * nada, só registra. Devolve null quando nada mudou.
  */
-export const resolveAndAutoMerge = async (
+export const resolveAndAutoMerge = (
+  rawLid: string,
+  rawPhone: string
+): Promise<Contact | null> => {
+  const vez = filaFusao.then(() => completarOuFundir(rawLid, rawPhone));
+  filaFusao = vez.catch(() => undefined);
+  return vez;
+};
+
+const completarOuFundir = async (
   rawLid: string,
   rawPhone: string
 ): Promise<Contact | null> => {
   const cleanLid = extractCleanLid(rawLid);
   const cleanPhone = extractCleanPhone(rawPhone);
 
-  if (!cleanLid || !cleanPhone) return null;
+  if (!cleanLid || !cleanPhone || cleanLid === cleanPhone) return null;
 
-  await saveLidMapping(cleanLid, cleanPhone);
+  const gravado = await saveLidMapping(`${cleanLid}@lid`, cleanPhone);
+  if (gravado === "conflito") return null;
 
-  // Procura contato que ficou registrado erroneamente com o LID no campo number
-  const corruptedContact = await Contact.findOne({
+  // Procura contato que ficou registrado com o LID no campo number
+  const achado = await Contact.findOne({
     where: {
       number: cleanLid,
       isGroup: false
     }
   });
+  const soLid = achado && contatoSoLid(achado, cleanLid) ? achado : null;
 
-  // Procura contato com o número de telefone real
-  const realContact = await Contact.findOne({
+  // Procura contato com o telefone real (com ou sem o 9º dígito)
+  let realContact = await Contact.findOne({
     where: {
       number: cleanPhone,
       isGroup: false
     }
   });
+  const outraForma = outraFormaDoTelefone(cleanPhone);
+  if (!realContact && outraForma) {
+    realContact = await Contact.findOne({
+      where: { number: outraForma, isGroup: false }
+    });
+  }
+
+  if (!soLid) return realContact;
+
+  if (!realContact) {
+    logger.info({
+      info: "[Auto-Repair] Contato só com LID recebeu o telefone",
+      contactId: soLid.id
+    });
+    await soLid.update({ number: cleanPhone, lid: `${cleanLid}@lid` });
+    emitirContato(soLid);
+    return soLid;
+  }
 
   // Fase 0a (FMEA): o contato do telefone já tem OUTRO LID. Registra; com a trava não funde.
-  const lidDoReal = extractCleanLid(realContact?.lid || "");
-  if (
-    corruptedContact &&
-    realContact &&
-    corruptedContact.id !== realContact.id &&
-    lidDoReal &&
-    lidDoReal !== cleanLid
-  ) {
+  const lidDoReal = lidDoCampo(realContact.lid);
+  if (lidDoReal && lidDoReal !== cleanLid) {
     const bloqueado = travaConflitoLigada();
     registrarConflito({
       lid: cleanLid,
       telefones: [cleanPhone],
       origem: "telefone_com_outro_lid",
-      contatos: [realContact.id, corruptedContact.id],
+      contatos: [realContact.id, soLid.id],
       bloqueado
     });
-    if (bloqueado) return realContact;
+    if (bloqueado) return null;
   }
 
-  if (corruptedContact && realContact && corruptedContact.id !== realContact.id) {
-    logger.info({
-      info: "[Auto-Merge] Fundindo contato com LID para contato com telefone real",
-      corruptedId: corruptedContact.id,
-      realId: realContact.id,
-      cleanLid,
-      cleanPhone
-    });
+  const semNome = !realContact.name || /^\d{10,}$/.test(realContact.name);
+  const { juntou } = await fundirContatos(soLid, realContact, {
+    lid: `${cleanLid}@lid`,
+    ...(semNome && soLid.name && !/^\d{10,}$/.test(soLid.name)
+      ? { name: soLid.name }
+      : {})
+  });
+  // Junção desligada, ou chegou conversa nova no contato antigo durante a troca.
+  if (!juntou) return null;
 
-    // Migra Tickets
-    await Ticket.update(
-      { contactId: realContact.id },
-      { where: { contactId: corruptedContact.id } }
-    );
-
-    // Migra Mensagens
-    await Message.update(
-      { contactId: realContact.id },
-      { where: { contactId: corruptedContact.id } }
-    );
-
-    // Atualiza LID no contato real
-    await realContact.update({
-      lid: `${cleanLid}@lid`
-    });
-
-    // Remove contato corrompido duplicado
-    await corruptedContact.destroy();
-
-    try {
-      getIO().emit("contact", { action: "update", contact: realContact });
-    } catch {
-      /* ignore */
-    }
-
-    return realContact;
-  }
-
-  if (corruptedContact && !realContact) {
-    logger.info({
-      info: "[Auto-Repair] Corrigindo número no contato existente de LID",
-      contactId: corruptedContact.id,
-      oldNumber: cleanLid,
-      newNumber: cleanPhone
-    });
-
-    await corruptedContact.update({
-      number: cleanPhone,
-      lid: `${cleanLid}@lid`
-    });
-
-    try {
-      getIO().emit("contact", { action: "update", contact: corruptedContact });
-    } catch {
-      /* ignore */
-    }
-
-    return corruptedContact;
-  }
-
+  logger.info({
+    info: "[Auto-Merge] Contato só com LID juntado ao contato do telefone",
+    soLidId: soLid.id,
+    realId: realContact.id
+  });
+  emitirContato(realContact);
   return realContact;
 };
 

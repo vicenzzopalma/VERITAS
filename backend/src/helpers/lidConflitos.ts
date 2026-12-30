@@ -1,15 +1,17 @@
 import { logger } from "../utils/logger";
+import { ehJidLid } from "./lidPares";
 
 // Fase 0a do negociador (FMEA 25/11, "fusão de contato LID e LID resolvido para outro
 // contato"): quando o mesmo LID aponta para dois telefones, ou um telefone já preso a outro
 // LID recebe um LID novo, o VERITAS não escolhe um lado sozinho. O conflito é registrado
-// sempre (memória + log, sem efeito no CRM). Com VERITAS_LID_CONFLITO_TRAVA=1 a fusão
-// automática e a troca de LID/telefone ficam suspensas para aquele par.
+// sempre (memória + log, sem efeito no CRM) e a fusão automática e a troca de LID/telefone
+// ficam suspensas para aquele par. A trava vem ligada desde 28/12 (pedido do dono: não
+// sobrescrever às cegas); VERITAS_LID_CONFLITO_TRAVA=0 volta ao comportamento antigo.
 
 const MAX_CONFLITOS = 500;
 
 export const travaConflitoLigada = (): boolean =>
-  process.env.VERITAS_LID_CONFLITO_TRAVA === "1";
+  process.env.VERITAS_LID_CONFLITO_TRAVA !== "0";
 
 export const digitos = (v?: string | null): string =>
   String(v || "")
@@ -17,9 +19,12 @@ export const digitos = (v?: string | null): string =>
     .split(":")[0]
     .replace(/\D/g, "");
 
+// Com o sufixo @lid vale qualquer tamanho (há LID de 11 a 13 dígitos). Sem sufixo, só dá
+// para afirmar que é LID a partir de 14 dígitos.
 export const lidLimpo = (v?: string | null): string => {
   const d = digitos(v);
-  return d.length >= 14 ? d : "";
+  if (d.length > 20) return "";
+  return ehJidLid(v) || d.length >= 14 ? d : "";
 };
 
 // Dígitos do LID só quando o valor tem forma de LID ("123", "123@lid" ou "123:4@lid").
@@ -28,6 +33,7 @@ export const lidValido = (v?: string | null): string =>
   /^\d+(:\d+)?(@lid)?$/.test(String(v || "")) ? digitos(v) : "";
 
 export const telefoneReal = (v?: string | null): string => {
+  if (ehJidLid(v)) return "";
   const d = digitos(v);
   return d.length >= 10 && d.length <= 13 ? d : "";
 };
@@ -50,6 +56,19 @@ export const mesmoTelefone = (
   const ca = telefoneCanonico(a);
   return !!ca && ca === telefoneCanonico(b);
 };
+
+// O mesmo celular brasileiro na outra forma (com ou sem o 9º dígito). "" se não houver.
+export const outraFormaDoTelefone = (v?: string | null): string => {
+  const d = telefoneReal(v);
+  if (/^55\d{2}9\d{8}$/.test(d)) return d.slice(0, 4) + d.slice(5);
+  if (/^55\d{2}[6-9]\d{7}$/.test(d)) return `${d.slice(0, 4)}9${d.slice(4)}`;
+  return "";
+};
+
+// Para campo que por definição guarda um LID (Contacts.lid, LidMappings.lid). Campo estragado
+// com jid de telefone não é outro LID: devolve "" e o LID verdadeiro pode ocupar o lugar.
+export const lidDoCampo = (v?: string | null): string =>
+  /@(s\.whatsapp\.net|c\.us)/.test(String(v || "")) ? "" : lidLimpo(v) || lidValido(v);
 
 export type OrigemConflito =
   | "fusao_contato"
@@ -76,7 +95,7 @@ export const registrarConflito = (c: {
   bloqueado: boolean;
 }): ConflitoLid => {
   const registro: ConflitoLid = {
-    lid: lidLimpo(c.lid) || digitos(c.lid),
+    lid: lidDoCampo(c.lid),
     telefones: [
       ...new Set(c.telefones.map(t => telefoneReal(t)).filter(Boolean))
     ],
@@ -102,7 +121,7 @@ export const registrarConflito = (c: {
 };
 
 export const conflitosRegistrados = (lid?: string): ConflitoLid[] => {
-  const alvo = lid ? lidLimpo(lid) : "";
+  const alvo = lid ? lidDoCampo(lid) : "";
   return conflitos.filter(c => !alvo || c.lid === alvo);
 };
 
@@ -135,7 +154,7 @@ export const analisarLids = (
   contatos: ContatoLid[],
   registrados: ConflitoLid[] = []
 ): ResolucaoLid[] => {
-  const alvo = [...new Set(lids.map(l => lidLimpo(l)).filter(Boolean))].sort();
+  const alvo = [...new Set(lids.map(l => lidDoCampo(l)).filter(Boolean))].sort();
   return alvo.map(lid => {
     const porCanonico = new Map<string, string>();
     const fontes = new Set<string>();
@@ -146,10 +165,11 @@ export const analisarLids = (
       fontes.add(fonte);
     };
     mapeamentos
-      .filter(m => lidLimpo(m.lid) === lid)
+      .filter(m => lidDoCampo(m.lid) === lid)
       .forEach(m => somar(m.phoneNumber, "LidMappings"));
     contatos
-      .filter(c => lidLimpo(c.lid) === lid)
+      // Contato só com LID guarda o próprio LID no "number": não é telefone.
+      .filter(c => lidDoCampo(c.lid) === lid && digitos(c.number) !== lid)
       .forEach(c => somar(c.number, "Contacts"));
     const marcado = registrados.filter(r => r.lid === lid);
     marcado.forEach(r =>
