@@ -5,6 +5,7 @@ import sequelize from "../../database";
 import LidMapping from "../../models/LidMapping";
 import Message from "../../models/Message";
 import PainelEnvio, { EstadoEnvio } from "../../models/PainelEnvio";
+import { conferirEnvioLid } from "../../helpers/contactJid";
 import { notHiddenMessageSql } from "../../helpers/hiddenMessages";
 import {
   digitos,
@@ -154,6 +155,21 @@ const enviar = async (
       "ERR_LID_NAO_SUPORTADO",
       "esta conexão ainda não envia para conversa só com LID"
     );
+  }
+  // Mesma conferência das outras rotas. Vem antes de gravar o pedido: recusa ou falha na
+  // consulta não deixa rastro, e a mesma chave pode tentar de novo.
+  try {
+    await conferirEnvioLid(wbot, p.jid);
+  } catch (err) {
+    if (err?.output?.statusCode === 428) throw conexaoFora();
+    if (/^ERR_LID_/.test(String(err?.message))) {
+      throw new RecusaPainel(
+        409,
+        "ERR_LID_NAO_SUPORTADO",
+        "não dá para enviar para esta conversa só com LID, nada foi enviado"
+      );
+    }
+    throw err;
   }
   await recusarSeChegouMensagem(p);
 
